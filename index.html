@@ -1,0 +1,629 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0E0F13" />
+  <title>Reels Camp</title>
+
+  <!-- Telegram Mini App -->
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+  <!-- React + Babel с CDN (без локальной сборки) -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    :root { color-scheme: dark; }
+    * { margin:0; padding:0; }
+    html, body, #root { min-height:100%; }
+    body { background:#0E0F13; -webkit-font-smoothing:antialiased; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react">
+    const { useState, useEffect, useMemo } = React;
+
+    /* ============== КОНФИГ ============== */
+    const WEEK_STREAK_BONUS = 5, REEL_POINTS = 3, STORY_POINTS = 1, EFIR_POINTS = 2, STAT_POINTS = 1, EXTRA_POINTS = 1;
+    const REEL_DAYS = ["Пн", "Ср", "Пт"];
+    const LEVELS = [
+      { name: "Новичок", min: 0, emoji: "🌱" },
+      { name: "Разгон", min: 15, emoji: "⚡" },
+      { name: "В потоке", min: 30, emoji: "🌊" },
+      { name: "На волне", min: 50, emoji: "🔥" },
+      { name: "Reels-мастер", min: 68, emoji: "👑" },
+    ];
+    const STAT_SLOTS = [
+      { key: "start", label: "Старт", hint: "до начала" },
+      { key: "w1", label: "Неделя 1", hint: "после 1-й" },
+      { key: "w2", label: "Неделя 2", hint: "после 2-й" },
+      { key: "w3", label: "Финал", hint: "после 3-й" },
+    ];
+    const EXTRA_TYPES = ["Карусель", "Фото в ленту", "Reels сверх плана"];
+
+    const initialState = {
+      stories: Array(21).fill(false),
+      reels: Array(9).fill(false),
+      efirs: { intro: false, final: false },
+      stats: { start: null, w1: null, w2: null, w3: null },
+      extras: [],
+      ideas: [],
+    };
+    const STORAGE_KEY = "reelscamp:v1";
+
+    function loadState() {
+      try { const raw = localStorage.getItem(STORAGE_KEY); if (raw) return { ...initialState, ...JSON.parse(raw) }; }
+      catch (e) {}
+      return initialState;
+    }
+    function saveState(state) {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    /* ============== TELEGRAM ============== */
+    function initTelegram() {
+      const tg = window.Telegram && window.Telegram.WebApp;
+      if (!tg) { console.log("[ReelsCamp] Вне Telegram — работаем как обычный сайт."); return null; }
+      try {
+        tg.ready(); tg.expand();
+        const user = tg.initDataUnsafe && tg.initDataUnsafe.user;
+        if (user) {
+          const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username || "без имени";
+          console.log("[ReelsCamp] Telegram-пользователь: " + name + " (id: " + user.id + ")");
+        } else {
+          console.log("[ReelsCamp] Telegram WebApp готов, данных пользователя нет.");
+        }
+        return user || null;
+      } catch (e) { console.warn("[ReelsCamp] Telegram init error:", e); return null; }
+    }
+
+    /* ============== ВЫЧИСЛЕНИЯ ============== */
+    const weekStories = (st, w) => st.slice(w * 7, w * 7 + 7);
+    const weekReels = (r, w) => r.slice(w * 3, w * 3 + 3);
+    const weekComplete = (s, w) => weekStories(s.stories, w).every(Boolean) && weekReels(s.reels, w).every(Boolean);
+
+    function computeStats(state) {
+      const storiesDone = state.stories.filter(Boolean).length;
+      const reelsDone = state.reels.filter(Boolean).length;
+      const efirsDone = (state.efirs.intro ? 1 : 0) + (state.efirs.final ? 1 : 0);
+      const statsDone = Object.values(state.stats).filter(Boolean).length;
+      const extrasDone = state.extras.length;
+      const streakWeeks = [0, 1, 2].filter((w) => weekComplete(state, w)).length;
+      const points = storiesDone * STORY_POINTS + reelsDone * REEL_POINTS + efirsDone * EFIR_POINTS
+        + statsDone * STAT_POINTS + extrasDone * EXTRA_POINTS + streakWeeks * WEEK_STREAK_BONUS;
+      return { storiesDone, reelsDone, efirsDone, statsDone, extrasDone, streakWeeks, points };
+    }
+    function levelFor(points) {
+      let idx = 0;
+      for (let i = 0; i < LEVELS.length; i++) if (points >= LEVELS[i].min) idx = i;
+      const cur = LEVELS[idx], next = LEVELS[idx + 1] || null;
+      const progress = next ? (points - cur.min) / (next.min - cur.min) : 1;
+      return { idx, cur, next, progress: Math.max(0, Math.min(1, progress)) };
+    }
+    function badgesFor(state, s) {
+      return [
+        { id: "welcome", name: "Добро пожаловать", desc: "Внёс стартовую статистику", emoji: "🎒", got: !!state.stats.start },
+        { id: "firststory", name: "Первый шаг", desc: "Первая сторис в лагере", emoji: "📸", got: s.storiesDone >= 1 },
+        { id: "premiere", name: "Премьера", desc: "Выложил первый рилс", emoji: "🎬", got: s.reelsDone >= 1 },
+        { id: "week", name: "Неделя в кармане", desc: "Закрыл страйк недели", emoji: "✅", got: s.streakWeeks >= 1 },
+        { id: "fire", name: "Огонь не гаснет", desc: "Все 3 недельных страйка", emoji: "🔥", got: s.streakWeeks >= 3 },
+        { id: "extra", name: "Сверх плана", desc: "Первая доп. активность", emoji: "💎", got: s.extrasDone >= 1 },
+        { id: "efir1", name: "Свои в эфире", desc: "Был на вводном эфире", emoji: "🎙️", got: state.efirs.intro },
+        { id: "final", name: "Финалист", desc: "Был на финальном эфире", emoji: "🏁", got: state.efirs.final },
+        { id: "full", name: "Полный комплект", desc: "21 из 21 сторис", emoji: "👑", got: s.storiesDone >= 21 },
+      ];
+    }
+
+    /* ============== ИКОНКИ (inline SVG, lucide) ============== */
+    const ICONS = {
+      zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+      home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+      "list-checks": '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+      "bar-chart-3": '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+      lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+      trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0z"/>',
+      camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
+      radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+      flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+      check: '<path d="M20 6 9 17l-5-5"/>',
+      users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+      eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+      plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+      x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+      trash2: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+      link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+      sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
+      award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
+      lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+    };
+    function Icon({ name, size = 20, color = "currentColor", strokeWidth = 2, style }) {
+      return (
+        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}
+          strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" style={style}
+          dangerouslySetInnerHTML={{ __html: ICONS[name] || "" }} />
+      );
+    }
+
+    /* ============== СТИЛИ ============== */
+    const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;700;800&family=Golos+Text:wght@400;500;600;700&display=swap');
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+.rc-root {
+  --ink:#0E0F13; --surface:#16181F; --surface2:#1C1F29; --line:rgba(255,255,255,.07);
+  --lime:#FFDE59; --lime-soft:rgba(255,222,89,.15); --coral:#DD7B7C;
+  --grad:linear-gradient(135deg,#FFDE59 0%,#DD7B7C 100%); --text:#EEF1F4; --muted:#888E9C;
+  font-family:'Golos Text',sans-serif; color:var(--text); background:var(--ink);
+  min-height:100vh; max-width:440px; margin:0 auto; position:relative; overflow-x:hidden;
+}
+.rc-root::before { content:""; position:fixed; inset:0; max-width:440px; margin:0 auto; pointer-events:none;
+  background:radial-gradient(420px 320px at 80% -5%, rgba(255,222,89,.14), transparent 60%),
+  radial-gradient(380px 300px at 0% 12%, rgba(221,123,124,.14), transparent 60%); }
+.rc-scroll { padding:18px 16px 110px; position:relative; z-index:1; }
+.rc-display { font-family:'Unbounded',sans-serif; letter-spacing:-.02em; }
+.rc-eyebrow { font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); font-weight:600; }
+.rc-h1 { font-family:'Unbounded'; font-weight:800; font-size:26px; line-height:1.05; margin:2px 0 0; }
+.rc-muted { color:var(--muted); }
+.rc-card { background:var(--surface); border:1px solid var(--line); border-radius:22px; padding:18px;
+  animation:rise .5s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes rise { from{opacity:0; transform:translateY(12px);} to{opacity:1; transform:none;} }
+.rc-hero { background:linear-gradient(140deg, rgba(255,222,89,.12), rgba(221,123,124,.08) 60%, transparent), var(--surface);
+  border:1px solid var(--line); border-radius:26px; padding:20px; position:relative; overflow:hidden; }
+.rc-ring-wrap { display:flex; align-items:center; gap:18px; }
+.rc-points { font-family:'Unbounded'; font-weight:800; font-size:40px; line-height:1;
+  background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent; }
+.rc-points-sub { font-size:12px; color:var(--muted); margin-top:2px; }
+.rc-pill { display:inline-flex; align-items:center; gap:6px; padding:6px 11px; border-radius:999px;
+  font-size:12px; font-weight:600; background:var(--surface2); border:1px solid var(--line); }
+.rc-pill.lime { background:var(--lime-soft); color:var(--lime); border-color:transparent; }
+.rc-pill.coral { background:rgba(221,123,124,.18); color:var(--coral); border-color:transparent; }
+.rc-grid21 { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; margin-top:14px; }
+.rc-day { aspect-ratio:1; border-radius:13px; border:1px solid var(--line); background:var(--surface2);
+  display:flex; align-items:center; justify-content:center; font-family:'Unbounded'; font-weight:700;
+  font-size:13px; color:var(--muted); cursor:pointer; transition:transform .15s, background .2s; }
+.rc-day:active { transform:scale(.9); }
+.rc-day.done { background:var(--grad); color:#1a120f; border-color:transparent; box-shadow:0 4px 16px rgba(221,123,124,.3); }
+.rc-stat-mini { flex:1; background:var(--surface2); border:1px solid var(--line); border-radius:16px; padding:12px 13px; }
+.rc-stat-mini .v { font-family:'Unbounded'; font-weight:700; font-size:18px; }
+.rc-stat-mini .l { font-size:11px; color:var(--muted); margin-top:2px; }
+.rc-task { display:flex; align-items:center; gap:12px; padding:13px 14px; border-radius:16px;
+  background:var(--surface2); border:1px solid var(--line); margin-top:9px; cursor:pointer; transition:transform .12s; }
+.rc-task:active { transform:scale(.985); }
+.rc-task.done { background:var(--lime-soft); border-color:rgba(255,222,89,.3); }
+.rc-check { width:26px; height:26px; border-radius:9px; border:2px solid var(--line);
+  display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:.2s; }
+.rc-check.on { background:var(--grad); border-color:transparent; color:#1a120f; }
+.rc-task .t { font-weight:600; font-size:14px; }
+.rc-task .s { font-size:12px; color:var(--muted); }
+.rc-tag { margin-left:auto; font-family:'Unbounded'; font-weight:700; font-size:13px; color:var(--lime); }
+.rc-section-h { display:flex; align-items:center; gap:9px; margin:22px 4px 4px; }
+.rc-section-h .ic { width:30px; height:30px; border-radius:10px; background:var(--surface);
+  display:flex; align-items:center; justify-content:center; border:1px solid var(--line); }
+.rc-section-h .tt { font-family:'Unbounded'; font-weight:700; font-size:15px; }
+.rc-btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; width:100%;
+  padding:14px; border-radius:16px; border:none; background:var(--grad); color:#1a120f;
+  font-family:'Golos Text'; font-weight:700; font-size:15px; cursor:pointer; transition:transform .12s; }
+.rc-btn:active { transform:scale(.98); }
+.rc-btn.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--line); }
+.rc-input { width:100%; background:var(--surface2); border:1px solid var(--line); border-radius:14px;
+  padding:13px 14px; color:var(--text); font-family:'Golos Text'; font-size:15px; outline:none; }
+.rc-input:focus { border-color:var(--lime); }
+.rc-input::placeholder { color:#5b606e; }
+.rc-week-chip { display:flex; align-items:center; justify-content:space-between; padding:11px 14px;
+  border-radius:14px; background:var(--surface2); border:1px solid var(--line); margin-top:9px; }
+.rc-streak-on { background:linear-gradient(120deg, rgba(221,123,124,.22), rgba(255,222,89,.14)); border-color:rgba(221,123,124,.4); }
+.rc-badge { display:flex; gap:13px; align-items:center; padding:14px; border-radius:18px; background:var(--surface2); border:1px solid var(--line); }
+.rc-badge.locked { opacity:.45; }
+.rc-badge .em { width:46px; height:46px; border-radius:13px; background:var(--surface);
+  display:flex; align-items:center; justify-content:center; font-size:24px; border:1px solid var(--line); flex-shrink:0; }
+.rc-badge.got .em { background:var(--lime-soft); border-color:transparent; }
+.rc-level-row { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); }
+.rc-level-row:last-child { border-bottom:none; }
+.rc-level-dot { width:34px; height:34px; border-radius:11px; background:var(--surface2); border:1px solid var(--line);
+  display:flex; align-items:center; justify-content:center; font-size:18px; }
+.rc-level-dot.on { background:var(--grad); border-color:transparent; }
+.rc-idea { background:var(--surface2); border:1px solid var(--line); border-radius:16px; padding:14px; margin-top:10px; }
+.rc-idea .it { font-family:'Unbounded'; font-weight:600; font-size:14px; }
+.rc-idea a { color:var(--lime); font-size:13px; text-decoration:none; word-break:break-all; }
+.rc-idea .ic { font-size:13px; color:var(--muted); margin-top:6px; line-height:1.45; }
+.rc-nav { position:fixed; bottom:0; left:0; right:0; max-width:440px; margin:0 auto; z-index:20;
+  background:rgba(14,15,19,.82); backdrop-filter:blur(16px); border-top:1px solid var(--line);
+  display:grid; grid-template-columns:repeat(5,1fr); padding:8px 6px calc(8px + env(safe-area-inset-bottom)); }
+.rc-nav button { background:none; border:none; color:var(--muted); display:flex; flex-direction:column;
+  align-items:center; gap:3px; font-size:10px; font-weight:600; padding:6px 0; cursor:pointer; font-family:'Golos Text'; transition:color .2s; }
+.rc-nav button.active { color:var(--lime); }
+.rc-modal-bg { position:fixed; inset:0; max-width:440px; margin:0 auto; background:rgba(0,0,0,.6); z-index:1000; display:flex; align-items:flex-start; }
+.rc-modal { background:var(--surface); border-radius:0 0 26px 26px; border-bottom:1px solid var(--line);
+  padding:calc(18px + env(safe-area-inset-top)) 18px 26px; width:100%; max-height:88vh; overflow-y:auto;
+  animation:slideup .3s cubic-bezier(.2,.8,.2,1); }
+@keyframes slideup { from{transform:translateY(-100%);} to{transform:none;} }
+.rc-typebtn { padding:9px 13px; border-radius:999px; border:1px solid var(--line); background:var(--surface2);
+  font-family:'Golos Text'; font-weight:600; font-size:13px; color:var(--text); cursor:pointer; }
+.rc-typebtn.on { background:var(--grad); color:#1a120f; border-color:transparent; }
+`;
+
+    /* ============== КОЛЬЦО ============== */
+    function Ring({ progress, label, sub }) {
+      const r = 38, c = 2 * Math.PI * r;
+      return (
+        <div style={{ position: "relative", width: 92, height: 92, flexShrink: 0 }}>
+          <svg width="92" height="92" style={{ transform: "rotate(-90deg)" }}>
+            <defs>
+              <linearGradient id="rcRing" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#FFDE59" />
+                <stop offset="100%" stopColor="#DD7B7C" />
+              </linearGradient>
+            </defs>
+            <circle cx="46" cy="46" r={r} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="7" />
+            <circle cx="46" cy="46" r={r} fill="none" stroke="url(#rcRing)" strokeWidth="7"
+              strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - progress)}
+              style={{ transition: "stroke-dashoffset .6s cubic-bezier(.2,.8,.2,1)" }} />
+          </svg>
+          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
+            <div className="rc-display" style={{ fontWeight: 800, fontSize: 20 }}>{label}</div>
+            <div style={{ fontSize: 9, color: "var(--muted)" }}>{sub}</div>
+          </div>
+        </div>
+      );
+    }
+
+    /* ============== МИНИ-ГРАФИК (без recharts) ============== */
+    function MiniChart({ data }) {
+      const W = 320, H = 150, padL = 6, padR = 6, padT = 10, padB = 26;
+      const vals = data.flatMap((d) => [d.f, d.r]);
+      const max = Math.max(...vals, 1), min = Math.min(...vals, 0), range = (max - min) || 1;
+      const n = data.length;
+      const x = (i) => padL + (i * (W - padL - padR)) / Math.max(1, n - 1);
+      const y = (v) => padT + (H - padT - padB) * (1 - (v - min) / range);
+      const poly = (key) => data.map((d, i) => x(i) + "," + y(d[key])).join(" ");
+      return (
+        <div>
+          <div style={{ display: "flex", gap: 14, marginBottom: 8 }}>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
+              <span style={{ width: 12, height: 3, borderRadius: 2, background: "#FFDE59" }}></span>Подписчики</span>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
+              <span style={{ width: 12, height: 3, borderRadius: 2, background: "#DD7B7C" }}></span>Охваты</span>
+          </div>
+          <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto" }}>
+            {[0.25, 0.5, 0.75].map((g, i) => (
+              <line key={i} x1={padL} x2={W - padR} y1={padT + (H - padT - padB) * g} y2={padT + (H - padT - padB) * g}
+                stroke="rgba(255,255,255,.06)" strokeDasharray="3 3" />
+            ))}
+            <polyline fill="none" stroke="#FFDE59" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" points={poly("f")} />
+            <polyline fill="none" stroke="#DD7B7C" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" points={poly("r")} />
+            {data.map((d, i) => (
+              <g key={i}>
+                <circle cx={x(i)} cy={y(d.f)} r="3.5" fill="#FFDE59" />
+                <circle cx={x(i)} cy={y(d.r)} r="3.5" fill="#DD7B7C" />
+                <text x={x(i)} y={H - 8} textAnchor="middle" fill="#888E9C" fontSize="11" fontFamily="Golos Text">{d.name}</text>
+              </g>
+            ))}
+          </svg>
+        </div>
+      );
+    }
+
+    /* ============== ЭКРАНЫ ============== */
+    function Home({ state, s, setTab }) {
+      const lvl = levelFor(s.points);
+      return (
+        <>
+          <div className="rc-eyebrow">Reels Camp · 21 день</div>
+          <h1 className="rc-h1">Твой прогресс 🚀</h1>
+          <div className="rc-hero" style={{ marginTop: 16 }}>
+            <div className="rc-ring-wrap">
+              <Ring progress={lvl.progress} label={`${lvl.idx + 1}/5`} sub="уровень" />
+              <div>
+                <div className="rc-points">{s.points}</div>
+                <div className="rc-points-sub">баллов набрано</div>
+                <div className="rc-pill lime" style={{ marginTop: 9 }}>{lvl.cur.emoji} {lvl.cur.name}</div>
+              </div>
+            </div>
+            <div className="rc-points-sub" style={{ marginTop: 14 }}>
+              {lvl.next
+                ? <>До «{lvl.next.name}» осталось <b style={{ color: "var(--lime)" }}>{lvl.next.min - s.points}</b> баллов</>
+                : <>Максимальный уровень. Ты красавчик 👑</>}
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+            <div className="rc-stat-mini"><div className="v" style={{ color: "var(--lime)" }}>{s.storiesDone}<span style={{ fontSize: 13, color: "var(--muted)" }}>/21</span></div><div className="l">сторис</div></div>
+            <div className="rc-stat-mini"><div className="v" style={{ color: "var(--lime)" }}>{s.reelsDone}<span style={{ fontSize: 13, color: "var(--muted)" }}>/9</span></div><div className="l">рилсов</div></div>
+            <div className="rc-stat-mini"><div className="v" style={{ color: "var(--coral)" }}>{s.streakWeeks}</div><div className="l">страйка</div></div>
+          </div>
+          <div className="rc-card" style={{ marginTop: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+              <div className="rc-display" style={{ fontWeight: 700, fontSize: 15 }}>Календарь сторис</div>
+              <span className="rc-pill">{s.storiesDone} из 21 дня</span>
+            </div>
+            <div className="rc-grid21">
+              {state.stories.map((d, i) => (
+                <div key={i} className={`rc-day ${d ? "done" : ""}`} onClick={() => setTab("tasks")}>{i + 1}</div>
+              ))}
+            </div>
+            <div className="rc-points-sub" style={{ marginTop: 12 }}>Отмечай дни во вкладке «Задания» — сетка закрашивается по ходу лагеря.</div>
+          </div>
+          <button className="rc-btn" style={{ marginTop: 14 }} onClick={() => setTab("tasks")}>
+            <Icon name="zap" size={18} color="#1a120f" /> Отметить сегодняшние действия
+          </button>
+        </>
+      );
+    }
+
+    function Tasks({ state, update }) {
+      const toggleStory = (i) => { const next = [...state.stories]; next[i] = !next[i]; update({ stories: next }); };
+      const toggleReel = (i) => { const next = [...state.reels]; next[i] = !next[i]; update({ reels: next }); };
+      const toggleEfir = (k) => update({ efirs: { ...state.efirs, [k]: !state.efirs[k] } });
+      return (
+        <>
+          <div className="rc-eyebrow">Чек-лист лагеря</div>
+          <h1 className="rc-h1">Задания</h1>
+          {[0, 1, 2].map((w) => {
+            const streak = weekComplete(state, w);
+            return (
+              <div key={w}>
+                <div className="rc-section-h">
+                  <div className="ic"><Icon name="camera" size={16} color="#FFDE59" /></div>
+                  <div className="tt">Сторис · Неделя {w + 1}</div>
+                  {streak && <span className="rc-pill coral" style={{ marginLeft: "auto" }}><Icon name="flame" size={13} color="#DD7B7C" /> +{WEEK_STREAK_BONUS}</span>}
+                </div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 8, marginTop: 4 }}>
+                  {weekStories(state.stories, w).map((d, j) => {
+                    const i = w * 7 + j;
+                    return <div key={i} className={`rc-day ${d ? "done" : ""}`} onClick={() => toggleStory(i)}>{i + 1}</div>;
+                  })}
+                </div>
+                <div className={`rc-week-chip ${streak ? "rc-streak-on" : ""}`}>
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>{streak ? "🔥 Страйк недели закрыт!" : "Закрой 7 сторис + 3 рилса → страйк"}</span>
+                  <span className="rc-tag">{weekStories(state.stories, w).filter(Boolean).length}/7</span>
+                </div>
+                {REEL_DAYS.map((day, j) => {
+                  const i = w * 3 + j, on = state.reels[i];
+                  return (
+                    <div key={i} className={`rc-task ${on ? "done" : ""}`} onClick={() => toggleReel(i)}>
+                      <div className={`rc-check ${on ? "on" : ""}`}>{on && <Icon name="check" size={16} color="#1a120f" strokeWidth={3} />}</div>
+                      <div><div className="t">Рилс · {day}</div><div className="s">задание дня · публикация</div></div>
+                      <span className="rc-tag">+{REEL_POINTS}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+          <div className="rc-section-h"><div className="ic"><Icon name="radio" size={16} color="#FFDE59" /></div><div className="tt">Эфиры</div></div>
+          {[{ k: "intro", t: "Вводный эфир", s: "знакомимся, разбираем план" }, { k: "final", t: "Финальный эфир", s: "подводим результаты" }].map((e) => {
+            const on = state.efirs[e.k];
+            return (
+              <div key={e.k} className={`rc-task ${on ? "done" : ""}`} onClick={() => toggleEfir(e.k)}>
+                <div className={`rc-check ${on ? "on" : ""}`}>{on && <Icon name="check" size={16} color="#1a120f" strokeWidth={3} />}</div>
+                <div><div className="t">{e.t}</div><div className="s">{e.s}</div></div>
+                <span className="rc-tag">+{EFIR_POINTS}</span>
+              </div>
+            );
+          })}
+        </>
+      );
+    }
+
+    function Stats({ state, update }) {
+      const [draft, setDraft] = useState({});
+      const open = (k) => setDraft({ key: k, followers: (state.stats[k] && state.stats[k].followers) || "", reach: (state.stats[k] && state.stats[k].reach) || "" });
+      const save = () => { update({ stats: { ...state.stats, [draft.key]: { followers: +draft.followers || 0, reach: +draft.reach || 0 } } }); setDraft({}); };
+      const chartData = STAT_SLOTS.filter((sl) => state.stats[sl.key]).map((sl) => ({ name: sl.label, f: state.stats[sl.key].followers, r: state.stats[sl.key].reach }));
+      const first = state.stats.start, last = state.stats.w3 || state.stats.w2 || state.stats.w1;
+      const growth = first && last ? last.followers - first.followers : null;
+      return (
+        <>
+          <div className="rc-eyebrow">Замеры роста</div>
+          <h1 className="rc-h1">Статистика</h1>
+          <div className="rc-points-sub" style={{ marginTop: 6 }}>Вноси подписчиков и охваты (проф. панель) 4 раза: на старте и после каждой недели. +{STAT_POINTS} балл за замер.</div>
+          {growth !== null && (
+            <div className="rc-card" style={{ marginTop: 14 }}>
+              <div className="rc-eyebrow">Прирост подписчиков</div>
+              <div className="rc-display" style={{ fontWeight: 800, fontSize: 32, color: growth >= 0 ? "var(--lime)" : "var(--coral)", marginTop: 4 }}>{growth >= 0 ? "+" : ""}{growth}</div>
+            </div>
+          )}
+          {chartData.length >= 2 && (
+            <div className="rc-card" style={{ marginTop: 12 }}>
+              <div className="rc-display" style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Динамика</div>
+              <MiniChart data={chartData} />
+            </div>
+          )}
+          <div className="rc-section-h"><div className="ic"><Icon name="bar-chart-3" size={16} color="#FFDE59" /></div><div className="tt">Замеры</div></div>
+          {STAT_SLOTS.map((sl) => {
+            const v = state.stats[sl.key];
+            return (
+              <div key={sl.key} className={`rc-task ${v ? "done" : ""}`} onClick={() => open(sl.key)}>
+                <div className={`rc-check ${v ? "on" : ""}`}>{v ? <Icon name="check" size={16} color="#1a120f" strokeWidth={3} /> : <Icon name="plus" size={16} color="#888E9C" />}</div>
+                <div>
+                  <div className="t">{sl.label} <span className="s">· {sl.hint}</span></div>
+                  <div className="s">{v ? <><Icon name="users" size={11} style={{ verticalAlign: -1 }} color="#888E9C" /> {v.followers} · <Icon name="eye" size={11} style={{ verticalAlign: -1 }} color="#888E9C" /> {v.reach}</> : "нажми, чтобы внести"}</div>
+                </div>
+                <span className="rc-tag">+{STAT_POINTS}</span>
+              </div>
+            );
+          })}
+          {draft.key && (
+            <div className="rc-modal-bg" onClick={() => setDraft({})}>
+              <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                  <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>{(STAT_SLOTS.find((x) => x.key === draft.key) || {}).label}</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <button className="rc-typebtn on" onClick={save}>Сохранить</button>
+                    <Icon name="x" size={22} color="#888E9C" onClick={() => setDraft({})} />
+                  </div>
+                </div>
+                <div className="rc-eyebrow" style={{ marginBottom: 6 }}>Подписчики</div>
+                <input className="rc-input" type="number" inputMode="numeric" placeholder="напр. 1240" value={draft.followers} onChange={(e) => setDraft({ ...draft, followers: e.target.value })} />
+                <div className="rc-eyebrow" style={{ margin: "14px 0 6px" }}>Охваты (проф. панель)</div>
+                <input className="rc-input" type="number" inputMode="numeric" placeholder="напр. 8600" value={draft.reach} onChange={(e) => setDraft({ ...draft, reach: e.target.value })} />
+                <button className="rc-btn" style={{ marginTop: 18 }} onClick={save}>Сохранить замер</button>
+              </div>
+            </div>
+          )}
+        </>
+      );
+    }
+
+    function Ideas({ state, update }) {
+      const [form, setForm] = useState(null);
+      const add = () => { if (!form.title.trim()) return; update({ ideas: [{ id: Date.now(), ...form, ts: Date.now() }, ...state.ideas] }); setForm(null); };
+      const del = (id) => update({ ideas: state.ideas.filter((i) => i.id !== id) });
+      return (
+        <>
+          <div className="rc-eyebrow">Записная книжка</div>
+          <h1 className="rc-h1">Идеи для съёмок 💡</h1>
+          <div className="rc-points-sub" style={{ marginTop: 6 }}>Залетела идея — сразу фиксируй, чтобы не потерялась. Название, ссылка-референс и комментарий.</div>
+          <button className="rc-btn" style={{ marginTop: 16 }} onClick={() => setForm({ title: "", link: "", comment: "" })}><Icon name="plus" size={18} color="#1a120f" /> Добавить идею</button>
+          {state.ideas.length === 0 && (
+            <div className="rc-card" style={{ marginTop: 14, textAlign: "center", color: "var(--muted)" }}>
+              <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}><Icon name="lightbulb" size={28} color="#888E9C" /></div>
+              Пока пусто. Первая идея — самая ценная.
+            </div>
+          )}
+          {state.ideas.map((idea) => (
+            <div key={idea.id} className="rc-idea">
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
+                <div className="it">{idea.title}</div>
+                <span style={{ flexShrink: 0, cursor: "pointer" }} onClick={() => del(idea.id)}><Icon name="trash2" size={16} color="#888E9C" /></span>
+              </div>
+              {idea.link && (
+                <a href={idea.link} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 6 }}>
+                  <Icon name="link" size={12} color="#FFDE59" /> {idea.link}
+                </a>
+              )}
+              {idea.comment && <div className="ic">{idea.comment}</div>}
+            </div>
+          ))}
+          {form && (
+            <div className="rc-modal-bg" onClick={() => setForm(null)}>
+              <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                  <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>Новая идея</div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <button className="rc-typebtn on" onClick={add}>Сохранить</button>
+                    <Icon name="x" size={22} color="#888E9C" onClick={() => setForm(null)} />
+                  </div>
+                </div>
+                <div className="rc-eyebrow" style={{ marginBottom: 6 }}>Название</div>
+                <input className="rc-input" placeholder="Рилс «Утро ведущего»" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+                <div className="rc-eyebrow" style={{ margin: "14px 0 6px" }}>Ссылка-референс</div>
+                <input className="rc-input" placeholder="https://..." value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} />
+                <div className="rc-eyebrow" style={{ margin: "14px 0 6px" }}>Комментарий</div>
+                <textarea className="rc-input" rows={3} placeholder="что снять, какая музыка, идея монтажа..." value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} />
+                <button className="rc-btn" style={{ marginTop: 18 }} onClick={add}>Сохранить идею</button>
+              </div>
+            </div>
+          )}
+        </>
+      );
+    }
+
+    function Rewards({ state, s, update }) {
+      const lvl = levelFor(s.points);
+      const badges = badgesFor(state, s);
+      const [extraForm, setExtraForm] = useState(false);
+      const [extraType, setExtraType] = useState(EXTRA_TYPES[0]);
+      const addExtra = () => { update({ extras: [...state.extras, { id: Date.now(), type: extraType, ts: Date.now() }] }); setExtraForm(false); };
+      const delExtra = (id) => update({ extras: state.extras.filter((e) => e.id !== id) });
+      return (
+        <>
+          <div className="rc-eyebrow">Геймификация</div>
+          <h1 className="rc-h1">Награды</h1>
+          <div className="rc-card" style={{ marginTop: 16 }}>
+            <div className="rc-display" style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Уровни</div>
+            {LEVELS.map((l, i) => (
+              <div key={l.name} className="rc-level-row">
+                <div className={`rc-level-dot ${i <= lvl.idx ? "on" : ""}`}>{l.emoji}</div>
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontWeight: 600, fontSize: 14, color: i <= lvl.idx ? "var(--text)" : "var(--muted)" }}>{l.name}</div>
+                  <div className="s rc-muted" style={{ fontSize: 12 }}>от {l.min} баллов</div>
+                </div>
+                {i === lvl.idx && <span className="rc-pill lime">сейчас</span>}
+                {i < lvl.idx && <Icon name="check" size={18} color="#FFDE59" />}
+              </div>
+            ))}
+          </div>
+          <div className="rc-section-h"><div className="ic"><Icon name="sparkles" size={16} color="#FFDE59" /></div><div className="tt">Сверх плана</div></div>
+          <div className="rc-points-sub" style={{ margin: "0 4px 4px" }}>Карусель, фото в ленту или лишний рилс — каждое +{EXTRA_POINTS} балл.</div>
+          <button className="rc-btn ghost" style={{ marginTop: 8 }} onClick={() => setExtraForm(true)}><Icon name="plus" size={18} color="#EEF1F4" /> Засчитать активность</button>
+          {state.extras.map((e) => (
+            <div key={e.id} className="rc-task done">
+              <div className="rc-check on"><Icon name="check" size={16} color="#1a120f" strokeWidth={3} /></div>
+              <div className="t">{e.type}</div>
+              <span style={{ marginLeft: "auto", cursor: "pointer" }} onClick={() => delExtra(e.id)}><Icon name="trash2" size={15} color="#888E9C" /></span>
+            </div>
+          ))}
+          <div className="rc-section-h"><div className="ic"><Icon name="award" size={16} color="#FFDE59" /></div><div className="tt">Бейджи · {badges.filter((b) => b.got).length}/{badges.length}</div></div>
+          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
+            {badges.map((b) => (
+              <div key={b.id} className={`rc-badge ${b.got ? "got" : "locked"}`}>
+                <div className="em">{b.got ? b.emoji : <Icon name="lock" size={18} color="#888E9C" />}</div>
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{b.name}</div>
+                  <div className="s rc-muted" style={{ fontSize: 12 }}>{b.desc}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+          {extraForm && (
+            <div className="rc-modal-bg" onClick={() => setExtraForm(false)}>
+              <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+                  <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>Доп. активность</div>
+                  <Icon name="x" size={22} color="#888E9C" onClick={() => setExtraForm(false)} />
+                </div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  {EXTRA_TYPES.map((t) => (<button key={t} className={`rc-typebtn ${extraType === t ? "on" : ""}`} onClick={() => setExtraType(t)}>{t}</button>))}
+                </div>
+                <button className="rc-btn" style={{ marginTop: 20 }} onClick={addExtra}>Засчитать +{EXTRA_POINTS}</button>
+              </div>
+            </div>
+          )}
+        </>
+      );
+    }
+
+    /* ============== ROOT ============== */
+    function App() {
+      const [state, setState] = useState(loadState);
+      const [tab, setTab] = useState("home");
+      useEffect(() => { initTelegram(); }, []);
+      useEffect(() => { saveState(state); }, [state]);
+      const update = (patch) => setState((p) => ({ ...p, ...patch }));
+      const s = useMemo(() => computeStats(state), [state]);
+      const tabs = [
+        { k: "home", label: "Главная", icon: "home" },
+        { k: "tasks", label: "Задания", icon: "list-checks" },
+        { k: "stats", label: "Статистика", icon: "bar-chart-3" },
+        { k: "ideas", label: "Идеи", icon: "lightbulb" },
+        { k: "rewards", label: "Награды", icon: "trophy" },
+      ];
+      return (
+        <div className="rc-root">
+          <style>{CSS}</style>
+          <div className="rc-scroll" key={tab}>
+            {tab === "home" && <Home state={state} s={s} setTab={setTab} />}
+            {tab === "tasks" && <Tasks state={state} update={update} />}
+            {tab === "stats" && <Stats state={state} update={update} />}
+            {tab === "ideas" && <Ideas state={state} update={update} />}
+            {tab === "rewards" && <Rewards state={state} s={s} update={update} />}
+          </div>
+          <nav className="rc-nav">
+            {tabs.map((t) => (
+              <button key={t.k} className={tab === t.k ? "active" : ""} onClick={() => setTab(t.k)}>
+                <Icon name={t.icon} size={21} color={tab === t.k ? "#FFDE59" : "#888E9C"} />
+                {t.label}
+              </button>
+            ))}
+          </nav>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
