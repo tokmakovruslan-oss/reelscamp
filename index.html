@@ -5,15 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0E0F13" />
   <title>Reels Camp</title>
-
-  <!-- Telegram Mini App -->
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-
-  <!-- React + Babel с CDN (без локальной сборки) -->
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-
   <style>
     :root { color-scheme: dark; }
     * { margin:0; padding:0; }
@@ -25,9 +20,24 @@
   <div id="root"></div>
 
   <script type="text/babel" data-presets="react">
-    const { useState, useEffect, useMemo } = React;
+    const { useState, useEffect, useMemo, useRef } = React;
 
-    /* ============== КОНФИГ ============== */
+    /* ====== БЭКЕНД ====== */
+    const API_URL = "https://rarbpcwxtyxoudojtnhy.supabase.co/functions/v1/clever-action";
+    function getInitData() {
+      return (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || "";
+    }
+    async function callApi(action, state) {
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, initData: getInitData(), state }),
+      });
+      if (!res.ok) throw new Error("api " + res.status);
+      return res.json();
+    }
+
+    /* ====== КОНФИГ ====== */
     const WEEK_STREAK_BONUS = 5, REEL_POINTS = 3, STORY_POINTS = 1, EFIR_POINTS = 2, STAT_POINTS = 1, EXTRA_POINTS = 1;
     const REEL_DAYS = ["Пн", "Ср", "Пт"];
     const LEVELS = [
@@ -54,38 +64,31 @@
       ideas: [],
     };
     const STORAGE_KEY = "reelscamp:v1";
-
     function loadState() {
       try { const raw = localStorage.getItem(STORAGE_KEY); if (raw) return { ...initialState, ...JSON.parse(raw) }; }
       catch (e) {}
       return initialState;
     }
-    function saveState(state) {
-      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
-    }
+    function saveLocal(state) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {} }
 
-    /* ============== TELEGRAM ============== */
     function initTelegram() {
       const tg = window.Telegram && window.Telegram.WebApp;
-      if (!tg) { console.log("[ReelsCamp] Вне Telegram — работаем как обычный сайт."); return null; }
+      if (!tg) { console.log("[ReelsCamp] Вне Telegram — офлайн-режим."); return null; }
       try {
         tg.ready(); tg.expand();
         const user = tg.initDataUnsafe && tg.initDataUnsafe.user;
         if (user) {
           const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username || "без имени";
           console.log("[ReelsCamp] Telegram-пользователь: " + name + " (id: " + user.id + ")");
-        } else {
-          console.log("[ReelsCamp] Telegram WebApp готов, данных пользователя нет.");
         }
         return user || null;
       } catch (e) { console.warn("[ReelsCamp] Telegram init error:", e); return null; }
     }
 
-    /* ============== ВЫЧИСЛЕНИЯ ============== */
+    /* ====== ВЫЧИСЛЕНИЯ ====== */
     const weekStories = (st, w) => st.slice(w * 7, w * 7 + 7);
     const weekReels = (r, w) => r.slice(w * 3, w * 3 + 3);
     const weekComplete = (s, w) => weekStories(s.stories, w).every(Boolean) && weekReels(s.reels, w).every(Boolean);
-
     function computeStats(state) {
       const storiesDone = state.stories.filter(Boolean).length;
       const reelsDone = state.reels.filter(Boolean).length;
@@ -118,7 +121,7 @@
       ];
     }
 
-    /* ============== ИКОНКИ (inline SVG, lucide) ============== */
+    /* ====== ИКОНКИ ====== */
     const ICONS = {
       zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
       home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
@@ -140,25 +143,23 @@
       award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
       lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     };
-    function Icon({ name, size = 20, color = "currentColor", strokeWidth = 2, style }) {
+    function Icon({ name, size = 20, color = "currentColor", strokeWidth = 2, style, onClick }) {
       return (
         <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}
-          strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" style={style}
+          strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" style={style} onClick={onClick}
           dangerouslySetInnerHTML={{ __html: ICONS[name] || "" }} />
       );
     }
 
-    /* ============== СТИЛИ ============== */
+    /* ====== СТИЛИ ====== */
     const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;700;800&family=Golos+Text:wght@400;500;600;700&display=swap');
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-.rc-root {
-  --ink:#0E0F13; --surface:#16181F; --surface2:#1C1F29; --line:rgba(255,255,255,.07);
+.rc-root { --ink:#0E0F13; --surface:#16181F; --surface2:#1C1F29; --line:rgba(255,255,255,.07);
   --lime:#FFDE59; --lime-soft:rgba(255,222,89,.15); --coral:#DD7B7C;
   --grad:linear-gradient(135deg,#FFDE59 0%,#DD7B7C 100%); --text:#EEF1F4; --muted:#888E9C;
   font-family:'Golos Text',sans-serif; color:var(--text); background:var(--ink);
-  min-height:100vh; max-width:440px; margin:0 auto; position:relative; overflow-x:hidden;
-}
+  min-height:100vh; max-width:440px; margin:0 auto; position:relative; overflow-x:hidden; }
 .rc-root::before { content:""; position:fixed; inset:0; max-width:440px; margin:0 auto; pointer-events:none;
   background:radial-gradient(420px 320px at 80% -5%, rgba(255,222,89,.14), transparent 60%),
   radial-gradient(380px 300px at 0% 12%, rgba(221,123,124,.14), transparent 60%); }
@@ -229,6 +230,13 @@
 .rc-idea .it { font-family:'Unbounded'; font-weight:600; font-size:14px; }
 .rc-idea a { color:var(--lime); font-size:13px; text-decoration:none; word-break:break-all; }
 .rc-idea .ic { font-size:13px; color:var(--muted); margin-top:6px; line-height:1.45; }
+.rc-lb-row { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line); }
+.rc-lb-row:last-child { border-bottom:none; }
+.rc-lb-rank { width:26px; text-align:center; font-family:'Unbounded'; font-weight:700; font-size:13px; color:var(--muted); }
+.rc-lb-rank.top { color:#1a120f; background:var(--grad); border-radius:8px; padding:3px 0; }
+.rc-lb-name { flex:1; font-size:14px; font-weight:600; }
+.rc-lb-pts { font-family:'Unbounded'; font-weight:700; font-size:14px; color:var(--lime); }
+.rc-admin-row { background:var(--surface2); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-top:9px; }
 .rc-nav { position:fixed; bottom:0; left:0; right:0; max-width:440px; margin:0 auto; z-index:20;
   background:rgba(14,15,19,.82); backdrop-filter:blur(16px); border-top:1px solid var(--line);
   display:grid; grid-template-columns:repeat(5,1fr); padding:8px 6px calc(8px + env(safe-area-inset-bottom)); }
@@ -243,9 +251,11 @@
 .rc-typebtn { padding:9px 13px; border-radius:999px; border:1px solid var(--line); background:var(--surface2);
   font-family:'Golos Text'; font-weight:600; font-size:13px; color:var(--text); cursor:pointer; }
 .rc-typebtn.on { background:var(--grad); color:#1a120f; border-color:transparent; }
+.rc-spinner { width:34px; height:34px; border-radius:50%; border:3px solid rgba(255,255,255,.12); border-top-color:#FFDE59; animation:spin .8s linear infinite; }
+@keyframes spin { to { transform:rotate(360deg); } }
 `;
 
-    /* ============== КОЛЬЦО ============== */
+    /* ====== КОЛЬЦО ====== */
     function Ring({ progress, label, sub }) {
       const r = 38, c = 2 * Math.PI * r;
       return (
@@ -253,8 +263,7 @@
           <svg width="92" height="92" style={{ transform: "rotate(-90deg)" }}>
             <defs>
               <linearGradient id="rcRing" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FFDE59" />
-                <stop offset="100%" stopColor="#DD7B7C" />
+                <stop offset="0%" stopColor="#FFDE59" /><stop offset="100%" stopColor="#DD7B7C" />
               </linearGradient>
             </defs>
             <circle cx="46" cy="46" r={r} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="7" />
@@ -270,7 +279,7 @@
       );
     }
 
-    /* ============== МИНИ-ГРАФИК (без recharts) ============== */
+    /* ====== МИНИ-ГРАФИК ====== */
     function MiniChart({ data }) {
       const W = 320, H = 150, padL = 6, padR = 6, padT = 10, padB = 26;
       const vals = data.flatMap((d) => [d.f, d.r]);
@@ -287,7 +296,7 @@
             <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
               <span style={{ width: 12, height: 3, borderRadius: 2, background: "#DD7B7C" }}></span>Охваты</span>
           </div>
-          <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto" }}>
+          <svg viewBox={"0 0 " + W + " " + H} style={{ width: "100%", height: "auto" }}>
             {[0.25, 0.5, 0.75].map((g, i) => (
               <line key={i} x1={padL} x2={W - padR} y1={padT + (H - padT - padB) * g} y2={padT + (H - padT - padB) * g}
                 stroke="rgba(255,255,255,.06)" strokeDasharray="3 3" />
@@ -306,16 +315,17 @@
       );
     }
 
-    /* ============== ЭКРАНЫ ============== */
-    function Home({ state, s, setTab }) {
+    /* ====== ЭКРАНЫ ====== */
+    function Home({ state, s, setTab, leaderboard, isAdmin, phase, onBoard, onAdmin }) {
       const lvl = levelFor(s.points);
+      const me = (leaderboard || []).find((r) => r.me);
       return (
         <>
           <div className="rc-eyebrow">Reels Camp · 21 день</div>
           <h1 className="rc-h1">Твой прогресс 🚀</h1>
           <div className="rc-hero" style={{ marginTop: 16 }}>
             <div className="rc-ring-wrap">
-              <Ring progress={lvl.progress} label={`${lvl.idx + 1}/5`} sub="уровень" />
+              <Ring progress={lvl.progress} label={(lvl.idx + 1) + "/5"} sub="уровень" />
               <div>
                 <div className="rc-points">{s.points}</div>
                 <div className="rc-points-sub">баллов набрано</div>
@@ -333,6 +343,38 @@
             <div className="rc-stat-mini"><div className="v" style={{ color: "var(--lime)" }}>{s.reelsDone}<span style={{ fontSize: 13, color: "var(--muted)" }}>/9</span></div><div className="l">рилсов</div></div>
             <div className="rc-stat-mini"><div className="v" style={{ color: "var(--coral)" }}>{s.streakWeeks}</div><div className="l">страйка</div></div>
           </div>
+
+          {phase === "online" && (leaderboard || []).length > 0 && (
+            <div className="rc-card" style={{ marginTop: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <div className="rc-display" style={{ fontWeight: 700, fontSize: 15 }}>🏆 Рейтинг лагеря</div>
+                <span className="rc-pill" style={{ cursor: "pointer" }} onClick={onBoard}>весь список</span>
+              </div>
+              <div style={{ marginTop: 8 }}>
+                {leaderboard.slice(0, 5).map((row) => (
+                  <div key={row.rank} className="rc-lb-row">
+                    <span className={"rc-lb-rank" + (row.rank <= 3 ? " top" : "")}>{row.rank}</span>
+                    <span className="rc-lb-name">{row.name}{row.me ? " · ты" : ""}</span>
+                    <span className="rc-lb-pts">{row.points}</span>
+                  </div>
+                ))}
+                {me && me.rank > 5 && (
+                  <div className="rc-lb-row" style={{ borderTop: "1px solid var(--line)" }}>
+                    <span className="rc-lb-rank">{me.rank}</span>
+                    <span className="rc-lb-name">{me.name} · ты</span>
+                    <span className="rc-lb-pts">{me.points}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {isAdmin && (
+            <button className="rc-btn ghost" style={{ marginTop: 12 }} onClick={onAdmin}>
+              <Icon name="users" size={18} color="#EEF1F4" /> Админка: все участники
+            </button>
+          )}
+
           <div className="rc-card" style={{ marginTop: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
               <div className="rc-display" style={{ fontWeight: 700, fontSize: 15 }}>Календарь сторис</div>
@@ -340,11 +382,18 @@
             </div>
             <div className="rc-grid21">
               {state.stories.map((d, i) => (
-                <div key={i} className={`rc-day ${d ? "done" : ""}`} onClick={() => setTab("tasks")}>{i + 1}</div>
+                <div key={i} className={"rc-day " + (d ? "done" : "")} onClick={() => setTab("tasks")}>{i + 1}</div>
               ))}
             </div>
             <div className="rc-points-sub" style={{ marginTop: 12 }}>Отмечай дни во вкладке «Задания» — сетка закрашивается по ходу лагеря.</div>
           </div>
+
+          {phase === "offline" && (
+            <div className="rc-card" style={{ marginTop: 12, color: "var(--muted)", fontSize: 13 }}>
+              Офлайн-режим (открыто вне Telegram). Прогресс хранится только на этом устройстве, рейтинг недоступен. Внутри Telegram всё синхронизируется.
+            </div>
+          )}
+
           <button className="rc-btn" style={{ marginTop: 14 }} onClick={() => setTab("tasks")}>
             <Icon name="zap" size={18} color="#1a120f" /> Отметить сегодняшние действия
           </button>
@@ -372,18 +421,18 @@
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 8, marginTop: 4 }}>
                   {weekStories(state.stories, w).map((d, j) => {
                     const i = w * 7 + j;
-                    return <div key={i} className={`rc-day ${d ? "done" : ""}`} onClick={() => toggleStory(i)}>{i + 1}</div>;
+                    return <div key={i} className={"rc-day " + (d ? "done" : "")} onClick={() => toggleStory(i)}>{i + 1}</div>;
                   })}
                 </div>
-                <div className={`rc-week-chip ${streak ? "rc-streak-on" : ""}`}>
+                <div className={"rc-week-chip " + (streak ? "rc-streak-on" : "")}>
                   <span style={{ fontSize: 13, fontWeight: 600 }}>{streak ? "🔥 Страйк недели закрыт!" : "Закрой 7 сторис + 3 рилса → страйк"}</span>
                   <span className="rc-tag">{weekStories(state.stories, w).filter(Boolean).length}/7</span>
                 </div>
                 {REEL_DAYS.map((day, j) => {
                   const i = w * 3 + j, on = state.reels[i];
                   return (
-                    <div key={i} className={`rc-task ${on ? "done" : ""}`} onClick={() => toggleReel(i)}>
-                      <div className={`rc-check ${on ? "on" : ""}`}>{on && <Icon name="check" size={16} color="#1a120f" strokeWidth={3} />}</div>
+                    <div key={i} className={"rc-task " + (on ? "done" : "")} onClick={() => toggleReel(i)}>
+                      <div className={"rc-check " + (on ? "on" : "")}>{on && <Icon name="check" size={16} color="#1a120f" strokeWidth={3} />}</div>
                       <div><div className="t">Рилс · {day}</div><div className="s">задание дня · публикация</div></div>
                       <span className="rc-tag">+{REEL_POINTS}</span>
                     </div>
@@ -396,8 +445,8 @@
           {[{ k: "intro", t: "Вводный эфир", s: "знакомимся, разбираем план" }, { k: "final", t: "Финальный эфир", s: "подводим результаты" }].map((e) => {
             const on = state.efirs[e.k];
             return (
-              <div key={e.k} className={`rc-task ${on ? "done" : ""}`} onClick={() => toggleEfir(e.k)}>
-                <div className={`rc-check ${on ? "on" : ""}`}>{on && <Icon name="check" size={16} color="#1a120f" strokeWidth={3} />}</div>
+              <div key={e.k} className={"rc-task " + (on ? "done" : "")} onClick={() => toggleEfir(e.k)}>
+                <div className={"rc-check " + (on ? "on" : "")}>{on && <Icon name="check" size={16} color="#1a120f" strokeWidth={3} />}</div>
                 <div><div className="t">{e.t}</div><div className="s">{e.s}</div></div>
                 <span className="rc-tag">+{EFIR_POINTS}</span>
               </div>
@@ -435,8 +484,8 @@
           {STAT_SLOTS.map((sl) => {
             const v = state.stats[sl.key];
             return (
-              <div key={sl.key} className={`rc-task ${v ? "done" : ""}`} onClick={() => open(sl.key)}>
-                <div className={`rc-check ${v ? "on" : ""}`}>{v ? <Icon name="check" size={16} color="#1a120f" strokeWidth={3} /> : <Icon name="plus" size={16} color="#888E9C" />}</div>
+              <div key={sl.key} className={"rc-task " + (v ? "done" : "")} onClick={() => open(sl.key)}>
+                <div className={"rc-check " + (v ? "on" : "")}>{v ? <Icon name="check" size={16} color="#1a120f" strokeWidth={3} /> : <Icon name="plus" size={16} color="#888E9C" />}</div>
                 <div>
                   <div className="t">{sl.label} <span className="s">· {sl.hint}</span></div>
                   <div className="s">{v ? <><Icon name="users" size={11} style={{ verticalAlign: -1 }} color="#888E9C" /> {v.followers} · <Icon name="eye" size={11} style={{ verticalAlign: -1 }} color="#888E9C" /> {v.reach}</> : "нажми, чтобы внести"}</div>
@@ -536,7 +585,7 @@
             <div className="rc-display" style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Уровни</div>
             {LEVELS.map((l, i) => (
               <div key={l.name} className="rc-level-row">
-                <div className={`rc-level-dot ${i <= lvl.idx ? "on" : ""}`}>{l.emoji}</div>
+                <div className={"rc-level-dot " + (i <= lvl.idx ? "on" : "")}>{l.emoji}</div>
                 <div style={{ flex: 1 }}>
                   <div style={{ fontWeight: 600, fontSize: 14, color: i <= lvl.idx ? "var(--text)" : "var(--muted)" }}>{l.name}</div>
                   <div className="s rc-muted" style={{ fontSize: 12 }}>от {l.min} баллов</div>
@@ -559,7 +608,7 @@
           <div className="rc-section-h"><div className="ic"><Icon name="award" size={16} color="#FFDE59" /></div><div className="tt">Бейджи · {badges.filter((b) => b.got).length}/{badges.length}</div></div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
             {badges.map((b) => (
-              <div key={b.id} className={`rc-badge ${b.got ? "got" : "locked"}`}>
+              <div key={b.id} className={"rc-badge " + (b.got ? "got" : "locked")}>
                 <div className="em">{b.got ? b.emoji : <Icon name="lock" size={18} color="#888E9C" />}</div>
                 <div>
                   <div style={{ fontWeight: 600, fontSize: 14 }}>{b.name}</div>
@@ -576,7 +625,7 @@
                   <Icon name="x" size={22} color="#888E9C" onClick={() => setExtraForm(false)} />
                 </div>
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {EXTRA_TYPES.map((t) => (<button key={t} className={`rc-typebtn ${extraType === t ? "on" : ""}`} onClick={() => setExtraType(t)}>{t}</button>))}
+                  {EXTRA_TYPES.map((t) => (<button key={t} className={"rc-typebtn " + (extraType === t ? "on" : "")} onClick={() => setExtraType(t)}>{t}</button>))}
                 </div>
                 <button className="rc-btn" style={{ marginTop: 20 }} onClick={addExtra}>Засчитать +{EXTRA_POINTS}</button>
               </div>
@@ -586,14 +635,121 @@
       );
     }
 
-    /* ============== ROOT ============== */
+    /* ====== МОДАЛКИ РЕЙТИНГА И АДМИНКИ ====== */
+    function BoardModal({ data, onClose }) {
+      return (
+        <div className="rc-modal-bg" onClick={onClose}>
+          <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>🏆 Рейтинг лагеря</div>
+              <Icon name="x" size={22} color="#888E9C" onClick={onClose} />
+            </div>
+            {(data || []).length === 0 && <div className="rc-points-sub">Пока пусто.</div>}
+            {(data || []).map((row) => (
+              <div key={row.rank} className="rc-lb-row">
+                <span className={"rc-lb-rank" + (row.rank <= 3 ? " top" : "")}>{row.rank}</span>
+                <span className="rc-lb-name">{row.name}{row.me ? " · ты" : ""}</span>
+                <span className="rc-lb-pts">{row.points}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    function AdminModal({ data, onClose }) {
+      const rows = data || [];
+      return (
+        <div className="rc-modal-bg" onClick={onClose}>
+          <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+              <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>Участники · {rows.length}</div>
+              <Icon name="x" size={22} color="#888E9C" onClick={onClose} />
+            </div>
+            {rows.length === 0 && <div className="rc-points-sub">Пока никто не подключился.</div>}
+            {rows.map((r, i) => (
+              <div key={i} className="rc-admin-row">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <div style={{ fontWeight: 600, fontSize: 14 }}>{i + 1}. {r.name}{r.username ? (" @" + r.username) : ""}</div>
+                  <div className="rc-lb-pts">{r.points}</div>
+                </div>
+                <div style={{ marginTop: 6, fontSize: 12, color: "var(--muted)" }}>
+                  📸 {r.stories}/21 · 🎬 {r.reels}/9 · 🔥 {r.streaks} · 🎙️ {r.efirs}/2 · 📊 {r.stats}/4 · 💎 {r.extras}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    /* ====== ROOT ====== */
     function App() {
-      const [state, setState] = useState(loadState);
+      const [state, setState] = useState(initialState);
       const [tab, setTab] = useState("home");
-      useEffect(() => { initTelegram(); }, []);
-      useEffect(() => { saveState(state); }, [state]);
+      const [phase, setPhase] = useState("loading"); // loading | online | offline
+      const [leaderboard, setLeaderboard] = useState([]);
+      const [isAdmin, setIsAdmin] = useState(false);
+      const [adminData, setAdminData] = useState(null);
+      const [showBoard, setShowBoard] = useState(false);
+      const [showAdmin, setShowAdmin] = useState(false);
+      const ready = useRef(false);
+      const saveTimer = useRef(null);
+
+      useEffect(() => {
+        initTelegram();
+        if (!getInitData()) {
+          setState(loadState());
+          setPhase("offline");
+          ready.current = true;
+          return;
+        }
+        callApi("load").then((r) => {
+          if (r && r.state) setState({ ...initialState, ...r.state });
+          setLeaderboard(r.leaderboard || []);
+          setIsAdmin(!!r.isAdmin);
+          setAdminData(r.admin || null);
+          setPhase("online");
+          ready.current = true;
+        }).catch(() => {
+          setState(loadState());
+          setPhase("offline");
+          ready.current = true;
+        });
+      }, []);
+
+      useEffect(() => {
+        if (!ready.current) return;
+        if (phase === "offline") { saveLocal(state); return; }
+        if (phase !== "online") return;
+        if (saveTimer.current) clearTimeout(saveTimer.current);
+        saveTimer.current = setTimeout(() => { callApi("save", state).catch(() => {}); }, 700);
+      }, [state, phase]);
+
+      const refreshBoard = () => {
+        if (phase !== "online") return;
+        callApi("load").then((r) => {
+          setLeaderboard(r.leaderboard || []);
+          setIsAdmin(!!r.isAdmin);
+          setAdminData(r.admin || null);
+        }).catch(() => {});
+      };
+
       const update = (patch) => setState((p) => ({ ...p, ...patch }));
       const s = useMemo(() => computeStats(state), [state]);
+
+      if (phase === "loading") {
+        return (
+          <div className="rc-root">
+            <style>{CSS}</style>
+            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", gap: 14 }}>
+              <div className="rc-spinner"></div>
+              <div className="rc-points-sub">Загружаем прогресс…</div>
+            </div>
+          </div>
+        );
+      }
+
       const tabs = [
         { k: "home", label: "Главная", icon: "home" },
         { k: "tasks", label: "Задания", icon: "list-checks" },
@@ -601,16 +757,22 @@
         { k: "ideas", label: "Идеи", icon: "lightbulb" },
         { k: "rewards", label: "Награды", icon: "trophy" },
       ];
+
       return (
         <div className="rc-root">
           <style>{CSS}</style>
           <div className="rc-scroll" key={tab}>
-            {tab === "home" && <Home state={state} s={s} setTab={setTab} />}
+            {tab === "home" && <Home state={state} s={s} setTab={setTab} leaderboard={leaderboard} isAdmin={isAdmin} phase={phase}
+              onBoard={() => { refreshBoard(); setShowBoard(true); }} onAdmin={() => { refreshBoard(); setShowAdmin(true); }} />}
             {tab === "tasks" && <Tasks state={state} update={update} />}
             {tab === "stats" && <Stats state={state} update={update} />}
             {tab === "ideas" && <Ideas state={state} update={update} />}
             {tab === "rewards" && <Rewards state={state} s={s} update={update} />}
           </div>
+
+          {showBoard && <BoardModal data={leaderboard} onClose={() => setShowBoard(false)} />}
+          {showAdmin && <AdminModal data={adminData} onClose={() => setShowAdmin(false)} />}
+
           <nav className="rc-nav">
             {tabs.map((t) => (
               <button key={t.k} className={tab === t.k ? "active" : ""} onClick={() => setTab(t.k)}>
