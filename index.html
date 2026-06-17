@@ -6,9 +6,8 @@
   <meta name="theme-color" content="#0E0F13" />
   <title>Reels Camp</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
-  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
-  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
   <style>
     :root { color-scheme: dark; }
     * { margin:0; padding:0; }
@@ -18,141 +17,277 @@
 </head>
 <body>
   <div id="root"></div>
+  <script>
+const {
+  useState,
+  useEffect,
+  useMemo,
+  useRef
+} = React;
 
-  <script type="text/babel" data-presets="react">
-    const { useState, useEffect, useMemo, useRef } = React;
+/* ====== БЭКЕНД ====== */
+const API_URL = "https://rarbpcwxtyxoudojtnhy.supabase.co/functions/v1/clever-action";
+function getInitData() {
+  return window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData || "";
+}
+async function callApi(action, state) {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      action,
+      initData: getInitData(),
+      state
+    })
+  });
+  if (!res.ok) throw new Error("api " + res.status);
+  return res.json();
+}
 
-    /* ====== БЭКЕНД ====== */
-    const API_URL = "https://rarbpcwxtyxoudojtnhy.supabase.co/functions/v1/clever-action";
-    function getInitData() {
-      return (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData) || "";
-    }
-    async function callApi(action, state) {
-      const res = await fetch(API_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, initData: getInitData(), state }),
-      });
-      if (!res.ok) throw new Error("api " + res.status);
-      return res.json();
-    }
-
-    /* ====== КОНФИГ ====== */
-    const WEEK_STREAK_BONUS = 5, REEL_POINTS = 3, STORY_POINTS = 1, EFIR_POINTS = 2, STAT_POINTS = 1, EXTRA_POINTS = 1;
-    const REEL_DAYS = ["Пн", "Ср", "Пт"];
-    const LEVELS = [
-      { name: "Новичок", min: 0, emoji: "🌱" },
-      { name: "Разгон", min: 15, emoji: "⚡" },
-      { name: "В потоке", min: 30, emoji: "🌊" },
-      { name: "На волне", min: 50, emoji: "🔥" },
-      { name: "Reels-мастер", min: 68, emoji: "👑" },
-    ];
-    const STAT_SLOTS = [
-      { key: "start", label: "Старт", hint: "до начала" },
-      { key: "w1", label: "Неделя 1", hint: "после 1-й" },
-      { key: "w2", label: "Неделя 2", hint: "после 2-й" },
-      { key: "w3", label: "Финал", hint: "после 3-й" },
-    ];
-    const EXTRA_TYPES = ["Карусель", "Фото в ленту", "Reels сверх плана"];
-
-    const initialState = {
-      stories: Array(21).fill(false),
-      reels: Array(9).fill(false),
-      efirs: { intro: false, final: false },
-      stats: { start: null, w1: null, w2: null, w3: null },
-      extras: [],
-      ideas: [],
+/* ====== КОНФИГ ====== */
+const WEEK_STREAK_BONUS = 5,
+  REEL_POINTS = 3,
+  STORY_POINTS = 1,
+  EFIR_POINTS = 2,
+  STAT_POINTS = 1,
+  EXTRA_POINTS = 1;
+const REEL_DAYS = ["Пн", "Ср", "Пт"];
+const LEVELS = [{
+  name: "Новичок",
+  min: 0,
+  emoji: "🌱"
+}, {
+  name: "Разгон",
+  min: 15,
+  emoji: "⚡"
+}, {
+  name: "В потоке",
+  min: 30,
+  emoji: "🌊"
+}, {
+  name: "На волне",
+  min: 50,
+  emoji: "🔥"
+}, {
+  name: "Reels-мастер",
+  min: 68,
+  emoji: "👑"
+}];
+const STAT_SLOTS = [{
+  key: "start",
+  label: "Старт",
+  hint: "до начала"
+}, {
+  key: "w1",
+  label: "Неделя 1",
+  hint: "после 1-й"
+}, {
+  key: "w2",
+  label: "Неделя 2",
+  hint: "после 2-й"
+}, {
+  key: "w3",
+  label: "Финал",
+  hint: "после 3-й"
+}];
+const EXTRA_TYPES = ["Карусель", "Фото в ленту", "Reels сверх плана"];
+const initialState = {
+  stories: Array(21).fill(false),
+  reels: Array(9).fill(false),
+  efirs: {
+    intro: false,
+    final: false
+  },
+  stats: {
+    start: null,
+    w1: null,
+    w2: null,
+    w3: null
+  },
+  extras: [],
+  ideas: []
+};
+const STORAGE_KEY = "reelscamp:v1";
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) return {
+      ...initialState,
+      ...JSON.parse(raw)
     };
-    const STORAGE_KEY = "reelscamp:v1";
-    function loadState() {
-      try { const raw = localStorage.getItem(STORAGE_KEY); if (raw) return { ...initialState, ...JSON.parse(raw) }; }
-      catch (e) {}
-      return initialState;
+  } catch (e) {}
+  return initialState;
+}
+function saveLocal(state) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (e) {}
+}
+function initTelegram() {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (!tg) {
+    console.log("[ReelsCamp] Вне Telegram — офлайн-режим.");
+    return null;
+  }
+  try {
+    tg.ready();
+    tg.expand();
+    const user = tg.initDataUnsafe && tg.initDataUnsafe.user;
+    if (user) {
+      const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username || "без имени";
+      console.log("[ReelsCamp] Telegram-пользователь: " + name + " (id: " + user.id + ")");
     }
-    function saveLocal(state) { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {} }
+    return user || null;
+  } catch (e) {
+    console.warn("[ReelsCamp] Telegram init error:", e);
+    return null;
+  }
+}
 
-    function initTelegram() {
-      const tg = window.Telegram && window.Telegram.WebApp;
-      if (!tg) { console.log("[ReelsCamp] Вне Telegram — офлайн-режим."); return null; }
-      try {
-        tg.ready(); tg.expand();
-        const user = tg.initDataUnsafe && tg.initDataUnsafe.user;
-        if (user) {
-          const name = [user.first_name, user.last_name].filter(Boolean).join(" ") || user.username || "без имени";
-          console.log("[ReelsCamp] Telegram-пользователь: " + name + " (id: " + user.id + ")");
-        }
-        return user || null;
-      } catch (e) { console.warn("[ReelsCamp] Telegram init error:", e); return null; }
-    }
+/* ====== ВЫЧИСЛЕНИЯ ====== */
+const weekStories = (st, w) => st.slice(w * 7, w * 7 + 7);
+const weekReels = (r, w) => r.slice(w * 3, w * 3 + 3);
+const weekComplete = (s, w) => weekStories(s.stories, w).every(Boolean) && weekReels(s.reels, w).every(Boolean);
+function computeStats(state) {
+  const storiesDone = state.stories.filter(Boolean).length;
+  const reelsDone = state.reels.filter(Boolean).length;
+  const efirsDone = (state.efirs.intro ? 1 : 0) + (state.efirs.final ? 1 : 0);
+  const statsDone = Object.values(state.stats).filter(Boolean).length;
+  const extrasDone = state.extras.length;
+  const streakWeeks = [0, 1, 2].filter(w => weekComplete(state, w)).length;
+  const points = storiesDone * STORY_POINTS + reelsDone * REEL_POINTS + efirsDone * EFIR_POINTS + statsDone * STAT_POINTS + extrasDone * EXTRA_POINTS + streakWeeks * WEEK_STREAK_BONUS;
+  return {
+    storiesDone,
+    reelsDone,
+    efirsDone,
+    statsDone,
+    extrasDone,
+    streakWeeks,
+    points
+  };
+}
+function levelFor(points) {
+  let idx = 0;
+  for (let i = 0; i < LEVELS.length; i++) if (points >= LEVELS[i].min) idx = i;
+  const cur = LEVELS[idx],
+    next = LEVELS[idx + 1] || null;
+  const progress = next ? (points - cur.min) / (next.min - cur.min) : 1;
+  return {
+    idx,
+    cur,
+    next,
+    progress: Math.max(0, Math.min(1, progress))
+  };
+}
+function badgesFor(state, s) {
+  return [{
+    id: "welcome",
+    name: "Добро пожаловать",
+    desc: "Внёс стартовую статистику",
+    emoji: "🎒",
+    got: !!state.stats.start
+  }, {
+    id: "firststory",
+    name: "Первый шаг",
+    desc: "Первая сторис в лагере",
+    emoji: "📸",
+    got: s.storiesDone >= 1
+  }, {
+    id: "premiere",
+    name: "Премьера",
+    desc: "Выложил первый рилс",
+    emoji: "🎬",
+    got: s.reelsDone >= 1
+  }, {
+    id: "week",
+    name: "Неделя в кармане",
+    desc: "Закрыл страйк недели",
+    emoji: "✅",
+    got: s.streakWeeks >= 1
+  }, {
+    id: "fire",
+    name: "Огонь не гаснет",
+    desc: "Все 3 недельных страйка",
+    emoji: "🔥",
+    got: s.streakWeeks >= 3
+  }, {
+    id: "extra",
+    name: "Сверх плана",
+    desc: "Первая доп. активность",
+    emoji: "💎",
+    got: s.extrasDone >= 1
+  }, {
+    id: "efir1",
+    name: "Свои в эфире",
+    desc: "Был на вводном эфире",
+    emoji: "🎙️",
+    got: state.efirs.intro
+  }, {
+    id: "final",
+    name: "Финалист",
+    desc: "Был на финальном эфире",
+    emoji: "🏁",
+    got: state.efirs.final
+  }, {
+    id: "full",
+    name: "Полный комплект",
+    desc: "21 из 21 сторис",
+    emoji: "👑",
+    got: s.storiesDone >= 21
+  }];
+}
 
-    /* ====== ВЫЧИСЛЕНИЯ ====== */
-    const weekStories = (st, w) => st.slice(w * 7, w * 7 + 7);
-    const weekReels = (r, w) => r.slice(w * 3, w * 3 + 3);
-    const weekComplete = (s, w) => weekStories(s.stories, w).every(Boolean) && weekReels(s.reels, w).every(Boolean);
-    function computeStats(state) {
-      const storiesDone = state.stories.filter(Boolean).length;
-      const reelsDone = state.reels.filter(Boolean).length;
-      const efirsDone = (state.efirs.intro ? 1 : 0) + (state.efirs.final ? 1 : 0);
-      const statsDone = Object.values(state.stats).filter(Boolean).length;
-      const extrasDone = state.extras.length;
-      const streakWeeks = [0, 1, 2].filter((w) => weekComplete(state, w)).length;
-      const points = storiesDone * STORY_POINTS + reelsDone * REEL_POINTS + efirsDone * EFIR_POINTS
-        + statsDone * STAT_POINTS + extrasDone * EXTRA_POINTS + streakWeeks * WEEK_STREAK_BONUS;
-      return { storiesDone, reelsDone, efirsDone, statsDone, extrasDone, streakWeeks, points };
+/* ====== ИКОНКИ ====== */
+const ICONS = {
+  zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+  "list-checks": '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
+  "bar-chart-3": '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+  lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0z"/>',
+  camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
+  radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
+  flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  trash2: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
+  award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
+  lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>'
+};
+function Icon({
+  name,
+  size = 20,
+  color = "currentColor",
+  strokeWidth = 2,
+  style,
+  onClick
+}) {
+  return /*#__PURE__*/React.createElement("svg", {
+    width: size,
+    height: size,
+    viewBox: "0 0 24 24",
+    fill: "none",
+    stroke: color,
+    strokeWidth: strokeWidth,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    style: style,
+    onClick: onClick,
+    dangerouslySetInnerHTML: {
+      __html: ICONS[name] || ""
     }
-    function levelFor(points) {
-      let idx = 0;
-      for (let i = 0; i < LEVELS.length; i++) if (points >= LEVELS[i].min) idx = i;
-      const cur = LEVELS[idx], next = LEVELS[idx + 1] || null;
-      const progress = next ? (points - cur.min) / (next.min - cur.min) : 1;
-      return { idx, cur, next, progress: Math.max(0, Math.min(1, progress)) };
-    }
-    function badgesFor(state, s) {
-      return [
-        { id: "welcome", name: "Добро пожаловать", desc: "Внёс стартовую статистику", emoji: "🎒", got: !!state.stats.start },
-        { id: "firststory", name: "Первый шаг", desc: "Первая сторис в лагере", emoji: "📸", got: s.storiesDone >= 1 },
-        { id: "premiere", name: "Премьера", desc: "Выложил первый рилс", emoji: "🎬", got: s.reelsDone >= 1 },
-        { id: "week", name: "Неделя в кармане", desc: "Закрыл страйк недели", emoji: "✅", got: s.streakWeeks >= 1 },
-        { id: "fire", name: "Огонь не гаснет", desc: "Все 3 недельных страйка", emoji: "🔥", got: s.streakWeeks >= 3 },
-        { id: "extra", name: "Сверх плана", desc: "Первая доп. активность", emoji: "💎", got: s.extrasDone >= 1 },
-        { id: "efir1", name: "Свои в эфире", desc: "Был на вводном эфире", emoji: "🎙️", got: state.efirs.intro },
-        { id: "final", name: "Финалист", desc: "Был на финальном эфире", emoji: "🏁", got: state.efirs.final },
-        { id: "full", name: "Полный комплект", desc: "21 из 21 сторис", emoji: "👑", got: s.storiesDone >= 21 },
-      ];
-    }
+  });
+}
 
-    /* ====== ИКОНКИ ====== */
-    const ICONS = {
-      zap: '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
-      home: '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
-      "list-checks": '<path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/><path d="M13 6h8"/><path d="M13 12h8"/><path d="M13 18h8"/>',
-      "bar-chart-3": '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
-      lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
-      trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0z"/>',
-      camera: '<path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/>',
-      radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
-      flame: '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
-      check: '<path d="M20 6 9 17l-5-5"/>',
-      users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
-      eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
-      plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
-      x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
-      trash2: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>',
-      link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
-      sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>',
-      award: '<circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/>',
-      lock: '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
-    };
-    function Icon({ name, size = 20, color = "currentColor", strokeWidth = 2, style, onClick }) {
-      return (
-        <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color}
-          strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" style={style} onClick={onClick}
-          dangerouslySetInnerHTML={{ __html: ICONS[name] || "" }} />
-      );
-    }
-
-    /* ====== СТИЛИ ====== */
-    const CSS = `
+/* ====== СТИЛИ ====== */
+const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;700;800&family=Golos+Text:wght@400;500;600;700&display=swap');
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 .rc-root { --ink:#0E0F13; --surface:#16181F; --surface2:#1C1F29; --line:rgba(255,255,255,.07);
@@ -255,537 +390,1323 @@
 @keyframes spin { to { transform:rotate(360deg); } }
 `;
 
-    /* ====== КОЛЬЦО ====== */
-    function Ring({ progress, label, sub }) {
-      const r = 38, c = 2 * Math.PI * r;
-      return (
-        <div style={{ position: "relative", width: 92, height: 92, flexShrink: 0 }}>
-          <svg width="92" height="92" style={{ transform: "rotate(-90deg)" }}>
-            <defs>
-              <linearGradient id="rcRing" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stopColor="#FFDE59" /><stop offset="100%" stopColor="#DD7B7C" />
-              </linearGradient>
-            </defs>
-            <circle cx="46" cy="46" r={r} fill="none" stroke="rgba(255,255,255,.08)" strokeWidth="7" />
-            <circle cx="46" cy="46" r={r} fill="none" stroke="url(#rcRing)" strokeWidth="7"
-              strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - progress)}
-              style={{ transition: "stroke-dashoffset .6s cubic-bezier(.2,.8,.2,1)" }} />
-          </svg>
-          <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center" }}>
-            <div className="rc-display" style={{ fontWeight: 800, fontSize: 20 }}>{label}</div>
-            <div style={{ fontSize: 9, color: "var(--muted)" }}>{sub}</div>
-          </div>
-        </div>
-      );
+/* ====== КОЛЬЦО ====== */
+function Ring({
+  progress,
+  label,
+  sub
+}) {
+  const r = 38,
+    c = 2 * Math.PI * r;
+  return /*#__PURE__*/React.createElement("div", {
+    style: {
+      position: "relative",
+      width: 92,
+      height: 92,
+      flexShrink: 0
     }
-
-    /* ====== МИНИ-ГРАФИК ====== */
-    function MiniChart({ data }) {
-      const W = 320, H = 150, padL = 6, padR = 6, padT = 10, padB = 26;
-      const vals = data.flatMap((d) => [d.f, d.r]);
-      const max = Math.max(...vals, 1), min = Math.min(...vals, 0), range = (max - min) || 1;
-      const n = data.length;
-      const x = (i) => padL + (i * (W - padL - padR)) / Math.max(1, n - 1);
-      const y = (v) => padT + (H - padT - padB) * (1 - (v - min) / range);
-      const poly = (key) => data.map((d, i) => x(i) + "," + y(d[key])).join(" ");
-      return (
-        <div>
-          <div style={{ display: "flex", gap: 14, marginBottom: 8 }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
-              <span style={{ width: 12, height: 3, borderRadius: 2, background: "#FFDE59" }}></span>Подписчики</span>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
-              <span style={{ width: 12, height: 3, borderRadius: 2, background: "#DD7B7C" }}></span>Охваты</span>
-          </div>
-          <svg viewBox={"0 0 " + W + " " + H} style={{ width: "100%", height: "auto" }}>
-            {[0.25, 0.5, 0.75].map((g, i) => (
-              <line key={i} x1={padL} x2={W - padR} y1={padT + (H - padT - padB) * g} y2={padT + (H - padT - padB) * g}
-                stroke="rgba(255,255,255,.06)" strokeDasharray="3 3" />
-            ))}
-            <polyline fill="none" stroke="#FFDE59" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" points={poly("f")} />
-            <polyline fill="none" stroke="#DD7B7C" strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" points={poly("r")} />
-            {data.map((d, i) => (
-              <g key={i}>
-                <circle cx={x(i)} cy={y(d.f)} r="3.5" fill="#FFDE59" />
-                <circle cx={x(i)} cy={y(d.r)} r="3.5" fill="#DD7B7C" />
-                <text x={x(i)} y={H - 8} textAnchor="middle" fill="#888E9C" fontSize="11" fontFamily="Golos Text">{d.name}</text>
-              </g>
-            ))}
-          </svg>
-        </div>
-      );
+  }, /*#__PURE__*/React.createElement("svg", {
+    width: "92",
+    height: "92",
+    style: {
+      transform: "rotate(-90deg)"
     }
-
-    /* ====== ЭКРАНЫ ====== */
-    function Home({ state, s, setTab, leaderboard, isAdmin, phase, onBoard, onAdmin }) {
-      const lvl = levelFor(s.points);
-      const me = (leaderboard || []).find((r) => r.me);
-      return (
-        <>
-          <div className="rc-eyebrow">Reels Camp · 21 день</div>
-          <h1 className="rc-h1">Твой прогресс 🚀</h1>
-          <div className="rc-hero" style={{ marginTop: 16 }}>
-            <div className="rc-ring-wrap">
-              <Ring progress={lvl.progress} label={(lvl.idx + 1) + "/5"} sub="уровень" />
-              <div>
-                <div className="rc-points">{s.points}</div>
-                <div className="rc-points-sub">баллов набрано</div>
-                <div className="rc-pill lime" style={{ marginTop: 9 }}>{lvl.cur.emoji} {lvl.cur.name}</div>
-              </div>
-            </div>
-            <div className="rc-points-sub" style={{ marginTop: 14 }}>
-              {lvl.next
-                ? <>До «{lvl.next.name}» осталось <b style={{ color: "var(--lime)" }}>{lvl.next.min - s.points}</b> баллов</>
-                : <>Максимальный уровень. Ты красавчик 👑</>}
-            </div>
-          </div>
-          <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
-            <div className="rc-stat-mini"><div className="v" style={{ color: "var(--lime)" }}>{s.storiesDone}<span style={{ fontSize: 13, color: "var(--muted)" }}>/21</span></div><div className="l">сторис</div></div>
-            <div className="rc-stat-mini"><div className="v" style={{ color: "var(--lime)" }}>{s.reelsDone}<span style={{ fontSize: 13, color: "var(--muted)" }}>/9</span></div><div className="l">рилсов</div></div>
-            <div className="rc-stat-mini"><div className="v" style={{ color: "var(--coral)" }}>{s.streakWeeks}</div><div className="l">страйка</div></div>
-          </div>
-
-          {phase === "online" && (leaderboard || []).length > 0 && (
-            <div className="rc-card" style={{ marginTop: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <div className="rc-display" style={{ fontWeight: 700, fontSize: 15 }}>🏆 Рейтинг лагеря</div>
-                <span className="rc-pill" style={{ cursor: "pointer" }} onClick={onBoard}>весь список</span>
-              </div>
-              <div style={{ marginTop: 8 }}>
-                {leaderboard.slice(0, 5).map((row) => (
-                  <div key={row.rank} className="rc-lb-row">
-                    <span className={"rc-lb-rank" + (row.rank <= 3 ? " top" : "")}>{row.rank}</span>
-                    <span className="rc-lb-name">{row.name}{row.me ? " · ты" : ""}</span>
-                    <span className="rc-lb-pts">{row.points}</span>
-                  </div>
-                ))}
-                {me && me.rank > 5 && (
-                  <div className="rc-lb-row" style={{ borderTop: "1px solid var(--line)" }}>
-                    <span className="rc-lb-rank">{me.rank}</span>
-                    <span className="rc-lb-name">{me.name} · ты</span>
-                    <span className="rc-lb-pts">{me.points}</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {isAdmin && (
-            <button className="rc-btn ghost" style={{ marginTop: 12 }} onClick={onAdmin}>
-              <Icon name="users" size={18} color="#EEF1F4" /> Админка: все участники
-            </button>
-          )}
-
-          <div className="rc-card" style={{ marginTop: 12 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div className="rc-display" style={{ fontWeight: 700, fontSize: 15 }}>Календарь сторис</div>
-              <span className="rc-pill">{s.storiesDone} из 21 дня</span>
-            </div>
-            <div className="rc-grid21">
-              {state.stories.map((d, i) => (
-                <div key={i} className={"rc-day " + (d ? "done" : "")} onClick={() => setTab("tasks")}>{i + 1}</div>
-              ))}
-            </div>
-            <div className="rc-points-sub" style={{ marginTop: 12 }}>Отмечай дни во вкладке «Задания» — сетка закрашивается по ходу лагеря.</div>
-          </div>
-
-          {phase === "offline" && (
-            <div className="rc-card" style={{ marginTop: 12, color: "var(--muted)", fontSize: 13 }}>
-              Офлайн-режим (открыто вне Telegram). Прогресс хранится только на этом устройстве, рейтинг недоступен. Внутри Telegram всё синхронизируется.
-            </div>
-          )}
-
-          <button className="rc-btn" style={{ marginTop: 14 }} onClick={() => setTab("tasks")}>
-            <Icon name="zap" size={18} color="#1a120f" /> Отметить сегодняшние действия
-          </button>
-        </>
-      );
+  }, /*#__PURE__*/React.createElement("defs", null, /*#__PURE__*/React.createElement("linearGradient", {
+    id: "rcRing",
+    x1: "0%",
+    y1: "0%",
+    x2: "100%",
+    y2: "100%"
+  }, /*#__PURE__*/React.createElement("stop", {
+    offset: "0%",
+    stopColor: "#FFDE59"
+  }), /*#__PURE__*/React.createElement("stop", {
+    offset: "100%",
+    stopColor: "#DD7B7C"
+  }))), /*#__PURE__*/React.createElement("circle", {
+    cx: "46",
+    cy: "46",
+    r: r,
+    fill: "none",
+    stroke: "rgba(255,255,255,.08)",
+    strokeWidth: "7"
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: "46",
+    cy: "46",
+    r: r,
+    fill: "none",
+    stroke: "url(#rcRing)",
+    strokeWidth: "7",
+    strokeLinecap: "round",
+    strokeDasharray: c,
+    strokeDashoffset: c * (1 - progress),
+    style: {
+      transition: "stroke-dashoffset .6s cubic-bezier(.2,.8,.2,1)"
     }
-
-    function Tasks({ state, update }) {
-      const toggleStory = (i) => { const next = [...state.stories]; next[i] = !next[i]; update({ stories: next }); };
-      const toggleReel = (i) => { const next = [...state.reels]; next[i] = !next[i]; update({ reels: next }); };
-      const toggleEfir = (k) => update({ efirs: { ...state.efirs, [k]: !state.efirs[k] } });
-      return (
-        <>
-          <div className="rc-eyebrow">Чек-лист лагеря</div>
-          <h1 className="rc-h1">Задания</h1>
-          {[0, 1, 2].map((w) => {
-            const streak = weekComplete(state, w);
-            return (
-              <div key={w}>
-                <div className="rc-section-h">
-                  <div className="ic"><Icon name="camera" size={16} color="#FFDE59" /></div>
-                  <div className="tt">Сторис · Неделя {w + 1}</div>
-                  {streak && <span className="rc-pill coral" style={{ marginLeft: "auto" }}><Icon name="flame" size={13} color="#DD7B7C" /> +{WEEK_STREAK_BONUS}</span>}
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(7,1fr)", gap: 8, marginTop: 4 }}>
-                  {weekStories(state.stories, w).map((d, j) => {
-                    const i = w * 7 + j;
-                    return <div key={i} className={"rc-day " + (d ? "done" : "")} onClick={() => toggleStory(i)}>{i + 1}</div>;
-                  })}
-                </div>
-                <div className={"rc-week-chip " + (streak ? "rc-streak-on" : "")}>
-                  <span style={{ fontSize: 13, fontWeight: 600 }}>{streak ? "🔥 Страйк недели закрыт!" : "Закрой 7 сторис + 3 рилса → страйк"}</span>
-                  <span className="rc-tag">{weekStories(state.stories, w).filter(Boolean).length}/7</span>
-                </div>
-                {REEL_DAYS.map((day, j) => {
-                  const i = w * 3 + j, on = state.reels[i];
-                  return (
-                    <div key={i} className={"rc-task " + (on ? "done" : "")} onClick={() => toggleReel(i)}>
-                      <div className={"rc-check " + (on ? "on" : "")}>{on && <Icon name="check" size={16} color="#1a120f" strokeWidth={3} />}</div>
-                      <div><div className="t">Рилс · {day}</div><div className="s">задание дня · публикация</div></div>
-                      <span className="rc-tag">+{REEL_POINTS}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })}
-          <div className="rc-section-h"><div className="ic"><Icon name="radio" size={16} color="#FFDE59" /></div><div className="tt">Эфиры</div></div>
-          {[{ k: "intro", t: "Вводный эфир", s: "знакомимся, разбираем план" }, { k: "final", t: "Финальный эфир", s: "подводим результаты" }].map((e) => {
-            const on = state.efirs[e.k];
-            return (
-              <div key={e.k} className={"rc-task " + (on ? "done" : "")} onClick={() => toggleEfir(e.k)}>
-                <div className={"rc-check " + (on ? "on" : "")}>{on && <Icon name="check" size={16} color="#1a120f" strokeWidth={3} />}</div>
-                <div><div className="t">{e.t}</div><div className="s">{e.s}</div></div>
-                <span className="rc-tag">+{EFIR_POINTS}</span>
-              </div>
-            );
-          })}
-        </>
-      );
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      position: "absolute",
+      inset: 0,
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "center",
+      justifyContent: "center"
     }
-
-    function Stats({ state, update }) {
-      const [draft, setDraft] = useState({});
-      const open = (k) => setDraft({ key: k, followers: (state.stats[k] && state.stats[k].followers) || "", reach: (state.stats[k] && state.stats[k].reach) || "" });
-      const save = () => { update({ stats: { ...state.stats, [draft.key]: { followers: +draft.followers || 0, reach: +draft.reach || 0 } } }); setDraft({}); };
-      const chartData = STAT_SLOTS.filter((sl) => state.stats[sl.key]).map((sl) => ({ name: sl.label, f: state.stats[sl.key].followers, r: state.stats[sl.key].reach }));
-      const first = state.stats.start, last = state.stats.w3 || state.stats.w2 || state.stats.w1;
-      const growth = first && last ? last.followers - first.followers : null;
-      return (
-        <>
-          <div className="rc-eyebrow">Замеры роста</div>
-          <h1 className="rc-h1">Статистика</h1>
-          <div className="rc-points-sub" style={{ marginTop: 6 }}>Вноси подписчиков и охваты (проф. панель) 4 раза: на старте и после каждой недели. +{STAT_POINTS} балл за замер.</div>
-          {growth !== null && (
-            <div className="rc-card" style={{ marginTop: 14 }}>
-              <div className="rc-eyebrow">Прирост подписчиков</div>
-              <div className="rc-display" style={{ fontWeight: 800, fontSize: 32, color: growth >= 0 ? "var(--lime)" : "var(--coral)", marginTop: 4 }}>{growth >= 0 ? "+" : ""}{growth}</div>
-            </div>
-          )}
-          {chartData.length >= 2 && (
-            <div className="rc-card" style={{ marginTop: 12 }}>
-              <div className="rc-display" style={{ fontWeight: 700, fontSize: 14, marginBottom: 10 }}>Динамика</div>
-              <MiniChart data={chartData} />
-            </div>
-          )}
-          <div className="rc-section-h"><div className="ic"><Icon name="bar-chart-3" size={16} color="#FFDE59" /></div><div className="tt">Замеры</div></div>
-          {STAT_SLOTS.map((sl) => {
-            const v = state.stats[sl.key];
-            return (
-              <div key={sl.key} className={"rc-task " + (v ? "done" : "")} onClick={() => open(sl.key)}>
-                <div className={"rc-check " + (v ? "on" : "")}>{v ? <Icon name="check" size={16} color="#1a120f" strokeWidth={3} /> : <Icon name="plus" size={16} color="#888E9C" />}</div>
-                <div>
-                  <div className="t">{sl.label} <span className="s">· {sl.hint}</span></div>
-                  <div className="s">{v ? <><Icon name="users" size={11} style={{ verticalAlign: -1 }} color="#888E9C" /> {v.followers} · <Icon name="eye" size={11} style={{ verticalAlign: -1 }} color="#888E9C" /> {v.reach}</> : "нажми, чтобы внести"}</div>
-                </div>
-                <span className="rc-tag">+{STAT_POINTS}</span>
-              </div>
-            );
-          })}
-          {draft.key && (
-            <div className="rc-modal-bg" onClick={() => setDraft({})}>
-              <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-                  <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>{(STAT_SLOTS.find((x) => x.key === draft.key) || {}).label}</div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <button className="rc-typebtn on" onClick={save}>Сохранить</button>
-                    <Icon name="x" size={22} color="#888E9C" onClick={() => setDraft({})} />
-                  </div>
-                </div>
-                <div className="rc-eyebrow" style={{ marginBottom: 6 }}>Подписчики</div>
-                <input className="rc-input" type="number" inputMode="numeric" placeholder="напр. 1240" value={draft.followers} onChange={(e) => setDraft({ ...draft, followers: e.target.value })} />
-                <div className="rc-eyebrow" style={{ margin: "14px 0 6px" }}>Охваты (проф. панель)</div>
-                <input className="rc-input" type="number" inputMode="numeric" placeholder="напр. 8600" value={draft.reach} onChange={(e) => setDraft({ ...draft, reach: e.target.value })} />
-                <button className="rc-btn" style={{ marginTop: 18 }} onClick={save}>Сохранить замер</button>
-              </div>
-            </div>
-          )}
-        </>
-      );
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 800,
+      fontSize: 20
     }
-
-    function Ideas({ state, update }) {
-      const [form, setForm] = useState(null);
-      const add = () => { if (!form.title.trim()) return; update({ ideas: [{ id: Date.now(), ...form, ts: Date.now() }, ...state.ideas] }); setForm(null); };
-      const del = (id) => update({ ideas: state.ideas.filter((i) => i.id !== id) });
-      return (
-        <>
-          <div className="rc-eyebrow">Записная книжка</div>
-          <h1 className="rc-h1">Идеи для съёмок 💡</h1>
-          <div className="rc-points-sub" style={{ marginTop: 6 }}>Залетела идея — сразу фиксируй, чтобы не потерялась. Название, ссылка-референс и комментарий.</div>
-          <button className="rc-btn" style={{ marginTop: 16 }} onClick={() => setForm({ title: "", link: "", comment: "" })}><Icon name="plus" size={18} color="#1a120f" /> Добавить идею</button>
-          {state.ideas.length === 0 && (
-            <div className="rc-card" style={{ marginTop: 14, textAlign: "center", color: "var(--muted)" }}>
-              <div style={{ display: "flex", justifyContent: "center", marginBottom: 8 }}><Icon name="lightbulb" size={28} color="#888E9C" /></div>
-              Пока пусто. Первая идея — самая ценная.
-            </div>
-          )}
-          {state.ideas.map((idea) => (
-            <div key={idea.id} className="rc-idea">
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 10 }}>
-                <div className="it">{idea.title}</div>
-                <span style={{ flexShrink: 0, cursor: "pointer" }} onClick={() => del(idea.id)}><Icon name="trash2" size={16} color="#888E9C" /></span>
-              </div>
-              {idea.link && (
-                <a href={idea.link} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 5, marginTop: 6 }}>
-                  <Icon name="link" size={12} color="#FFDE59" /> {idea.link}
-                </a>
-              )}
-              {idea.comment && <div className="ic">{idea.comment}</div>}
-            </div>
-          ))}
-          {form && (
-            <div className="rc-modal-bg" onClick={() => setForm(null)}>
-              <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-                  <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>Новая идея</div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-                    <button className="rc-typebtn on" onClick={add}>Сохранить</button>
-                    <Icon name="x" size={22} color="#888E9C" onClick={() => setForm(null)} />
-                  </div>
-                </div>
-                <div className="rc-eyebrow" style={{ marginBottom: 6 }}>Название</div>
-                <input className="rc-input" placeholder="Рилс «Утро ведущего»" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-                <div className="rc-eyebrow" style={{ margin: "14px 0 6px" }}>Ссылка-референс</div>
-                <input className="rc-input" placeholder="https://..." value={form.link} onChange={(e) => setForm({ ...form, link: e.target.value })} />
-                <div className="rc-eyebrow" style={{ margin: "14px 0 6px" }}>Комментарий</div>
-                <textarea className="rc-input" rows={3} placeholder="что снять, какая музыка, идея монтажа..." value={form.comment} onChange={(e) => setForm({ ...form, comment: e.target.value })} />
-                <button className="rc-btn" style={{ marginTop: 18 }} onClick={add}>Сохранить идею</button>
-              </div>
-            </div>
-          )}
-        </>
-      );
+  }, label), /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontSize: 9,
+      color: "var(--muted)"
     }
+  }, sub)));
+}
 
-    function Rewards({ state, s, update }) {
-      const lvl = levelFor(s.points);
-      const badges = badgesFor(state, s);
-      const [extraForm, setExtraForm] = useState(false);
-      const [extraType, setExtraType] = useState(EXTRA_TYPES[0]);
-      const addExtra = () => { update({ extras: [...state.extras, { id: Date.now(), type: extraType, ts: Date.now() }] }); setExtraForm(false); };
-      const delExtra = (id) => update({ extras: state.extras.filter((e) => e.id !== id) });
-      return (
-        <>
-          <div className="rc-eyebrow">Геймификация</div>
-          <h1 className="rc-h1">Награды</h1>
-          <div className="rc-card" style={{ marginTop: 16 }}>
-            <div className="rc-display" style={{ fontWeight: 700, fontSize: 15, marginBottom: 4 }}>Уровни</div>
-            {LEVELS.map((l, i) => (
-              <div key={l.name} className="rc-level-row">
-                <div className={"rc-level-dot " + (i <= lvl.idx ? "on" : "")}>{l.emoji}</div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14, color: i <= lvl.idx ? "var(--text)" : "var(--muted)" }}>{l.name}</div>
-                  <div className="s rc-muted" style={{ fontSize: 12 }}>от {l.min} баллов</div>
-                </div>
-                {i === lvl.idx && <span className="rc-pill lime">сейчас</span>}
-                {i < lvl.idx && <Icon name="check" size={18} color="#FFDE59" />}
-              </div>
-            ))}
-          </div>
-          <div className="rc-section-h"><div className="ic"><Icon name="sparkles" size={16} color="#FFDE59" /></div><div className="tt">Сверх плана</div></div>
-          <div className="rc-points-sub" style={{ margin: "0 4px 4px" }}>Карусель, фото в ленту или лишний рилс — каждое +{EXTRA_POINTS} балл.</div>
-          <button className="rc-btn ghost" style={{ marginTop: 8 }} onClick={() => setExtraForm(true)}><Icon name="plus" size={18} color="#EEF1F4" /> Засчитать активность</button>
-          {state.extras.map((e) => (
-            <div key={e.id} className="rc-task done">
-              <div className="rc-check on"><Icon name="check" size={16} color="#1a120f" strokeWidth={3} /></div>
-              <div className="t">{e.type}</div>
-              <span style={{ marginLeft: "auto", cursor: "pointer" }} onClick={() => delExtra(e.id)}><Icon name="trash2" size={15} color="#888E9C" /></span>
-            </div>
-          ))}
-          <div className="rc-section-h"><div className="ic"><Icon name="award" size={16} color="#FFDE59" /></div><div className="tt">Бейджи · {badges.filter((b) => b.got).length}/{badges.length}</div></div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 4 }}>
-            {badges.map((b) => (
-              <div key={b.id} className={"rc-badge " + (b.got ? "got" : "locked")}>
-                <div className="em">{b.got ? b.emoji : <Icon name="lock" size={18} color="#888E9C" />}</div>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{b.name}</div>
-                  <div className="s rc-muted" style={{ fontSize: 12 }}>{b.desc}</div>
-                </div>
-              </div>
-            ))}
-          </div>
-          {extraForm && (
-            <div className="rc-modal-bg" onClick={() => setExtraForm(false)}>
-              <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-                  <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>Доп. активность</div>
-                  <Icon name="x" size={22} color="#888E9C" onClick={() => setExtraForm(false)} />
-                </div>
-                <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  {EXTRA_TYPES.map((t) => (<button key={t} className={"rc-typebtn " + (extraType === t ? "on" : "")} onClick={() => setExtraType(t)}>{t}</button>))}
-                </div>
-                <button className="rc-btn" style={{ marginTop: 20 }} onClick={addExtra}>Засчитать +{EXTRA_POINTS}</button>
-              </div>
-            </div>
-          )}
-        </>
-      );
+/* ====== МИНИ-ГРАФИК ====== */
+function MiniChart({
+  data
+}) {
+  const W = 320,
+    H = 150,
+    padL = 6,
+    padR = 6,
+    padT = 10,
+    padB = 26;
+  const vals = data.flatMap(d => [d.f, d.r]);
+  const max = Math.max(...vals, 1),
+    min = Math.min(...vals, 0),
+    range = max - min || 1;
+  const n = data.length;
+  const x = i => padL + i * (W - padL - padR) / Math.max(1, n - 1);
+  const y = v => padT + (H - padT - padB) * (1 - (v - min) / range);
+  const poly = key => data.map((d, i) => x(i) + "," + y(d[key])).join(" ");
+  return /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 14,
+      marginBottom: 8
     }
-
-    /* ====== МОДАЛКИ РЕЙТИНГА И АДМИНКИ ====== */
-    function BoardModal({ data, onClose }) {
-      return (
-        <div className="rc-modal-bg" onClick={onClose}>
-          <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-              <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>🏆 Рейтинг лагеря</div>
-              <Icon name="x" size={22} color="#888E9C" onClick={onClose} />
-            </div>
-            {(data || []).length === 0 && <div className="rc-points-sub">Пока пусто.</div>}
-            {(data || []).map((row) => (
-              <div key={row.rank} className="rc-lb-row">
-                <span className={"rc-lb-rank" + (row.rank <= 3 ? " top" : "")}>{row.rank}</span>
-                <span className="rc-lb-name">{row.name}{row.me ? " · ты" : ""}</span>
-                <span className="rc-lb-pts">{row.points}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      );
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 6,
+      fontSize: 12,
+      color: "var(--muted)"
     }
-
-    function AdminModal({ data, onClose }) {
-      const rows = data || [];
-      return (
-        <div className="rc-modal-bg" onClick={onClose}>
-          <div className="rc-modal" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-              <div className="rc-display" style={{ fontWeight: 700, fontSize: 18 }}>Участники · {rows.length}</div>
-              <Icon name="x" size={22} color="#888E9C" onClick={onClose} />
-            </div>
-            {rows.length === 0 && <div className="rc-points-sub">Пока никто не подключился.</div>}
-            {rows.map((r, i) => (
-              <div key={i} className="rc-admin-row">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>{i + 1}. {r.name}{r.username ? (" @" + r.username) : ""}</div>
-                  <div className="rc-lb-pts">{r.points}</div>
-                </div>
-                <div style={{ marginTop: 6, fontSize: 12, color: "var(--muted)" }}>
-                  📸 {r.stories}/21 · 🎬 {r.reels}/9 · 🔥 {r.streaks} · 🎙️ {r.efirs}/2 · 📊 {r.stats}/4 · 💎 {r.extras}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      );
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 12,
+      height: 3,
+      borderRadius: 2,
+      background: "#FFDE59"
     }
+  }), "Подписчики"), /*#__PURE__*/React.createElement("span", {
+    style: {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 6,
+      fontSize: 12,
+      color: "var(--muted)"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    style: {
+      width: 12,
+      height: 3,
+      borderRadius: 2,
+      background: "#DD7B7C"
+    }
+  }), "Охваты")), /*#__PURE__*/React.createElement("svg", {
+    viewBox: "0 0 " + W + " " + H,
+    style: {
+      width: "100%",
+      height: "auto"
+    }
+  }, [0.25, 0.5, 0.75].map((g, i) => /*#__PURE__*/React.createElement("line", {
+    key: i,
+    x1: padL,
+    x2: W - padR,
+    y1: padT + (H - padT - padB) * g,
+    y2: padT + (H - padT - padB) * g,
+    stroke: "rgba(255,255,255,.06)",
+    strokeDasharray: "3 3"
+  })), /*#__PURE__*/React.createElement("polyline", {
+    fill: "none",
+    stroke: "#FFDE59",
+    strokeWidth: "2.5",
+    strokeLinejoin: "round",
+    strokeLinecap: "round",
+    points: poly("f")
+  }), /*#__PURE__*/React.createElement("polyline", {
+    fill: "none",
+    stroke: "#DD7B7C",
+    strokeWidth: "2.5",
+    strokeLinejoin: "round",
+    strokeLinecap: "round",
+    points: poly("r")
+  }), data.map((d, i) => /*#__PURE__*/React.createElement("g", {
+    key: i
+  }, /*#__PURE__*/React.createElement("circle", {
+    cx: x(i),
+    cy: y(d.f),
+    r: "3.5",
+    fill: "#FFDE59"
+  }), /*#__PURE__*/React.createElement("circle", {
+    cx: x(i),
+    cy: y(d.r),
+    r: "3.5",
+    fill: "#DD7B7C"
+  }), /*#__PURE__*/React.createElement("text", {
+    x: x(i),
+    y: H - 8,
+    textAnchor: "middle",
+    fill: "#888E9C",
+    fontSize: "11",
+    fontFamily: "Golos Text"
+  }, d.name)))));
+}
 
-    /* ====== ROOT ====== */
-    function App() {
-      const [state, setState] = useState(initialState);
-      const [tab, setTab] = useState("home");
-      const [phase, setPhase] = useState("loading"); // loading | online | offline
-      const [leaderboard, setLeaderboard] = useState([]);
-      const [isAdmin, setIsAdmin] = useState(false);
-      const [adminData, setAdminData] = useState(null);
-      const [showBoard, setShowBoard] = useState(false);
-      const [showAdmin, setShowAdmin] = useState(false);
-      const ready = useRef(false);
-      const saveTimer = useRef(null);
-
-      useEffect(() => {
-        initTelegram();
-        if (!getInitData()) {
-          setState(loadState());
-          setPhase("offline");
-          ready.current = true;
-          return;
-        }
-        callApi("load").then((r) => {
-          if (r && r.state) setState({ ...initialState, ...r.state });
-          setLeaderboard(r.leaderboard || []);
-          setIsAdmin(!!r.isAdmin);
-          setAdminData(r.admin || null);
-          setPhase("online");
-          ready.current = true;
-        }).catch(() => {
-          setState(loadState());
-          setPhase("offline");
-          ready.current = true;
-        });
-      }, []);
-
-      useEffect(() => {
-        if (!ready.current) return;
-        if (phase === "offline") { saveLocal(state); return; }
-        if (phase !== "online") return;
-        if (saveTimer.current) clearTimeout(saveTimer.current);
-        saveTimer.current = setTimeout(() => { callApi("save", state).catch(() => {}); }, 700);
-      }, [state, phase]);
-
-      const refreshBoard = () => {
-        if (phase !== "online") return;
-        callApi("load").then((r) => {
-          setLeaderboard(r.leaderboard || []);
-          setIsAdmin(!!r.isAdmin);
-          setAdminData(r.admin || null);
-        }).catch(() => {});
-      };
-
-      const update = (patch) => setState((p) => ({ ...p, ...patch }));
-      const s = useMemo(() => computeStats(state), [state]);
-
-      if (phase === "loading") {
-        return (
-          <div className="rc-root">
-            <style>{CSS}</style>
-            <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", minHeight: "100vh", gap: 14 }}>
-              <div className="rc-spinner"></div>
-              <div className="rc-points-sub">Загружаем прогресс…</div>
-            </div>
-          </div>
-        );
+/* ====== ЭКРАНЫ ====== */
+function Home({
+  state,
+  s,
+  setTab,
+  leaderboard,
+  isAdmin,
+  phase,
+  onBoard,
+  onAdmin
+}) {
+  const lvl = levelFor(s.points);
+  const me = (leaderboard || []).find(r => r.me);
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow"
+  }, "Reels Camp · 21 день"), /*#__PURE__*/React.createElement("h1", {
+    className: "rc-h1"
+  }, "Твой прогресс 🚀"), /*#__PURE__*/React.createElement("div", {
+    className: "rc-hero",
+    style: {
+      marginTop: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-ring-wrap"
+  }, /*#__PURE__*/React.createElement(Ring, {
+    progress: lvl.progress,
+    label: lvl.idx + 1 + "/5",
+    sub: "уровень"
+  }), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    className: "rc-points"
+  }, s.points), /*#__PURE__*/React.createElement("div", {
+    className: "rc-points-sub"
+  }, "баллов набрано"), /*#__PURE__*/React.createElement("div", {
+    className: "rc-pill lime",
+    style: {
+      marginTop: 9
+    }
+  }, lvl.cur.emoji, " ", lvl.cur.name))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-points-sub",
+    style: {
+      marginTop: 14
+    }
+  }, lvl.next ? /*#__PURE__*/React.createElement(React.Fragment, null, "До «", lvl.next.name, "» осталось ", /*#__PURE__*/React.createElement("b", {
+    style: {
+      color: "var(--lime)"
+    }
+  }, lvl.next.min - s.points), " баллов") : /*#__PURE__*/React.createElement(React.Fragment, null, "Максимальный уровень. Ты красавчик 👑"))), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 10,
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-stat-mini"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "v",
+    style: {
+      color: "var(--lime)"
+    }
+  }, s.storiesDone, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 13,
+      color: "var(--muted)"
+    }
+  }, "/21")), /*#__PURE__*/React.createElement("div", {
+    className: "l"
+  }, "сторис")), /*#__PURE__*/React.createElement("div", {
+    className: "rc-stat-mini"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "v",
+    style: {
+      color: "var(--lime)"
+    }
+  }, s.reelsDone, /*#__PURE__*/React.createElement("span", {
+    style: {
+      fontSize: 13,
+      color: "var(--muted)"
+    }
+  }, "/9")), /*#__PURE__*/React.createElement("div", {
+    className: "l"
+  }, "рилсов")), /*#__PURE__*/React.createElement("div", {
+    className: "rc-stat-mini"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "v",
+    style: {
+      color: "var(--coral)"
+    }
+  }, s.streakWeeks), /*#__PURE__*/React.createElement("div", {
+    className: "l"
+  }, "страйка"))), phase === "online" && (leaderboard || []).length > 0 && /*#__PURE__*/React.createElement("div", {
+    className: "rc-card",
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 15
+    }
+  }, "🏆 Рейтинг лагеря"), /*#__PURE__*/React.createElement("span", {
+    className: "rc-pill",
+    style: {
+      cursor: "pointer"
+    },
+    onClick: onBoard
+  }, "весь список")), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 8
+    }
+  }, leaderboard.slice(0, 5).map(row => /*#__PURE__*/React.createElement("div", {
+    key: row.rank,
+    className: "rc-lb-row"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-rank" + (row.rank <= 3 ? " top" : "")
+  }, row.rank), /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-name"
+  }, row.name, row.me ? " · ты" : ""), /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-pts"
+  }, row.points))), me && me.rank > 5 && /*#__PURE__*/React.createElement("div", {
+    className: "rc-lb-row",
+    style: {
+      borderTop: "1px solid var(--line)"
+    }
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-rank"
+  }, me.rank), /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-name"
+  }, me.name, " · ты"), /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-pts"
+  }, me.points)))), isAdmin && /*#__PURE__*/React.createElement("button", {
+    className: "rc-btn ghost",
+    style: {
+      marginTop: 12
+    },
+    onClick: onAdmin
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "users",
+    size: 18,
+    color: "#EEF1F4"
+  }), " Админка: все участники"), /*#__PURE__*/React.createElement("div", {
+    className: "rc-card",
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 15
+    }
+  }, "Календарь сторис"), /*#__PURE__*/React.createElement("span", {
+    className: "rc-pill"
+  }, s.storiesDone, " из 21 дня")), /*#__PURE__*/React.createElement("div", {
+    className: "rc-grid21"
+  }, state.stories.map((d, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    className: "rc-day " + (d ? "done" : ""),
+    onClick: () => setTab("tasks")
+  }, i + 1))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-points-sub",
+    style: {
+      marginTop: 12
+    }
+  }, "Отмечай дни во вкладке «Задания» — сетка закрашивается по ходу лагеря.")), phase === "offline" && /*#__PURE__*/React.createElement("div", {
+    className: "rc-card",
+    style: {
+      marginTop: 12,
+      color: "var(--muted)",
+      fontSize: 13
+    }
+  }, "Офлайн-режим (открыто вне Telegram). Прогресс хранится только на этом устройстве, рейтинг недоступен. Внутри Telegram всё синхронизируется."), /*#__PURE__*/React.createElement("button", {
+    className: "rc-btn",
+    style: {
+      marginTop: 14
+    },
+    onClick: () => setTab("tasks")
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "zap",
+    size: 18,
+    color: "#1a120f"
+  }), " Отметить сегодняшние действия"));
+}
+function Tasks({
+  state,
+  update
+}) {
+  const toggleStory = i => {
+    const next = [...state.stories];
+    next[i] = !next[i];
+    update({
+      stories: next
+    });
+  };
+  const toggleReel = i => {
+    const next = [...state.reels];
+    next[i] = !next[i];
+    update({
+      reels: next
+    });
+  };
+  const toggleEfir = k => update({
+    efirs: {
+      ...state.efirs,
+      [k]: !state.efirs[k]
+    }
+  });
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow"
+  }, "Чек-лист лагеря"), /*#__PURE__*/React.createElement("h1", {
+    className: "rc-h1"
+  }, "Задания"), [0, 1, 2].map(w => {
+    const streak = weekComplete(state, w);
+    return /*#__PURE__*/React.createElement("div", {
+      key: w
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "rc-section-h"
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "ic"
+    }, /*#__PURE__*/React.createElement(Icon, {
+      name: "camera",
+      size: 16,
+      color: "#FFDE59"
+    })), /*#__PURE__*/React.createElement("div", {
+      className: "tt"
+    }, "Сторис · Неделя ", w + 1), streak && /*#__PURE__*/React.createElement("span", {
+      className: "rc-pill coral",
+      style: {
+        marginLeft: "auto"
       }
-
-      const tabs = [
-        { k: "home", label: "Главная", icon: "home" },
-        { k: "tasks", label: "Задания", icon: "list-checks" },
-        { k: "stats", label: "Статистика", icon: "bar-chart-3" },
-        { k: "ideas", label: "Идеи", icon: "lightbulb" },
-        { k: "rewards", label: "Награды", icon: "trophy" },
-      ];
-
-      return (
-        <div className="rc-root">
-          <style>{CSS}</style>
-          <div className="rc-scroll" key={tab}>
-            {tab === "home" && <Home state={state} s={s} setTab={setTab} leaderboard={leaderboard} isAdmin={isAdmin} phase={phase}
-              onBoard={() => { refreshBoard(); setShowBoard(true); }} onAdmin={() => { refreshBoard(); setShowAdmin(true); }} />}
-            {tab === "tasks" && <Tasks state={state} update={update} />}
-            {tab === "stats" && <Stats state={state} update={update} />}
-            {tab === "ideas" && <Ideas state={state} update={update} />}
-            {tab === "rewards" && <Rewards state={state} s={s} update={update} />}
-          </div>
-
-          {showBoard && <BoardModal data={leaderboard} onClose={() => setShowBoard(false)} />}
-          {showAdmin && <AdminModal data={adminData} onClose={() => setShowAdmin(false)} />}
-
-          <nav className="rc-nav">
-            {tabs.map((t) => (
-              <button key={t.k} className={tab === t.k ? "active" : ""} onClick={() => setTab(t.k)}>
-                <Icon name={t.icon} size={21} color={tab === t.k ? "#FFDE59" : "#888E9C"} />
-                {t.label}
-              </button>
-            ))}
-          </nav>
-        </div>
-      );
+    }, /*#__PURE__*/React.createElement(Icon, {
+      name: "flame",
+      size: 13,
+      color: "#DD7B7C"
+    }), " +", WEEK_STREAK_BONUS)), /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "grid",
+        gridTemplateColumns: "repeat(7,1fr)",
+        gap: 8,
+        marginTop: 4
+      }
+    }, weekStories(state.stories, w).map((d, j) => {
+      const i = w * 7 + j;
+      return /*#__PURE__*/React.createElement("div", {
+        key: i,
+        className: "rc-day " + (d ? "done" : ""),
+        onClick: () => toggleStory(i)
+      }, i + 1);
+    })), /*#__PURE__*/React.createElement("div", {
+      className: "rc-week-chip " + (streak ? "rc-streak-on" : "")
+    }, /*#__PURE__*/React.createElement("span", {
+      style: {
+        fontSize: 13,
+        fontWeight: 600
+      }
+    }, streak ? "🔥 Страйк недели закрыт!" : "Закрой 7 сторис + 3 рилса → страйк"), /*#__PURE__*/React.createElement("span", {
+      className: "rc-tag"
+    }, weekStories(state.stories, w).filter(Boolean).length, "/7")), REEL_DAYS.map((day, j) => {
+      const i = w * 3 + j,
+        on = state.reels[i];
+      return /*#__PURE__*/React.createElement("div", {
+        key: i,
+        className: "rc-task " + (on ? "done" : ""),
+        onClick: () => toggleReel(i)
+      }, /*#__PURE__*/React.createElement("div", {
+        className: "rc-check " + (on ? "on" : "")
+      }, on && /*#__PURE__*/React.createElement(Icon, {
+        name: "check",
+        size: 16,
+        color: "#1a120f",
+        strokeWidth: 3
+      })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+        className: "t"
+      }, "Рилс · ", day), /*#__PURE__*/React.createElement("div", {
+        className: "s"
+      }, "задание дня · публикация")), /*#__PURE__*/React.createElement("span", {
+        className: "rc-tag"
+      }, "+", REEL_POINTS));
+    }));
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "rc-section-h"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "ic"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "radio",
+    size: 16,
+    color: "#FFDE59"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "tt"
+  }, "Эфиры")), [{
+    k: "intro",
+    t: "Вводный эфир",
+    s: "знакомимся, разбираем план"
+  }, {
+    k: "final",
+    t: "Финальный эфир",
+    s: "подводим результаты"
+  }].map(e => {
+    const on = state.efirs[e.k];
+    return /*#__PURE__*/React.createElement("div", {
+      key: e.k,
+      className: "rc-task " + (on ? "done" : ""),
+      onClick: () => toggleEfir(e.k)
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "rc-check " + (on ? "on" : "")
+    }, on && /*#__PURE__*/React.createElement(Icon, {
+      name: "check",
+      size: 16,
+      color: "#1a120f",
+      strokeWidth: 3
+    })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+      className: "t"
+    }, e.t), /*#__PURE__*/React.createElement("div", {
+      className: "s"
+    }, e.s)), /*#__PURE__*/React.createElement("span", {
+      className: "rc-tag"
+    }, "+", EFIR_POINTS));
+  }));
+}
+function Stats({
+  state,
+  update
+}) {
+  const [draft, setDraft] = useState({});
+  const open = k => setDraft({
+    key: k,
+    followers: state.stats[k] && state.stats[k].followers || "",
+    reach: state.stats[k] && state.stats[k].reach || ""
+  });
+  const save = () => {
+    update({
+      stats: {
+        ...state.stats,
+        [draft.key]: {
+          followers: +draft.followers || 0,
+          reach: +draft.reach || 0
+        }
+      }
+    });
+    setDraft({});
+  };
+  const chartData = STAT_SLOTS.filter(sl => state.stats[sl.key]).map(sl => ({
+    name: sl.label,
+    f: state.stats[sl.key].followers,
+    r: state.stats[sl.key].reach
+  }));
+  const first = state.stats.start,
+    last = state.stats.w3 || state.stats.w2 || state.stats.w1;
+  const growth = first && last ? last.followers - first.followers : null;
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow"
+  }, "Замеры роста"), /*#__PURE__*/React.createElement("h1", {
+    className: "rc-h1"
+  }, "Статистика"), /*#__PURE__*/React.createElement("div", {
+    className: "rc-points-sub",
+    style: {
+      marginTop: 6
     }
+  }, "Вноси подписчиков и охваты (проф. панель) 4 раза: на старте и после каждой недели. +", STAT_POINTS, " балл за замер."), growth !== null && /*#__PURE__*/React.createElement("div", {
+    className: "rc-card",
+    style: {
+      marginTop: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow"
+  }, "Прирост подписчиков"), /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 800,
+      fontSize: 32,
+      color: growth >= 0 ? "var(--lime)" : "var(--coral)",
+      marginTop: 4
+    }
+  }, growth >= 0 ? "+" : "", growth)), chartData.length >= 2 && /*#__PURE__*/React.createElement("div", {
+    className: "rc-card",
+    style: {
+      marginTop: 12
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 14,
+      marginBottom: 10
+    }
+  }, "Динамика"), /*#__PURE__*/React.createElement(MiniChart, {
+    data: chartData
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "rc-section-h"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "ic"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "bar-chart-3",
+    size: 16,
+    color: "#FFDE59"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "tt"
+  }, "Замеры")), STAT_SLOTS.map(sl => {
+    const v = state.stats[sl.key];
+    return /*#__PURE__*/React.createElement("div", {
+      key: sl.key,
+      className: "rc-task " + (v ? "done" : ""),
+      onClick: () => open(sl.key)
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "rc-check " + (v ? "on" : "")
+    }, v ? /*#__PURE__*/React.createElement(Icon, {
+      name: "check",
+      size: 16,
+      color: "#1a120f",
+      strokeWidth: 3
+    }) : /*#__PURE__*/React.createElement(Icon, {
+      name: "plus",
+      size: 16,
+      color: "#888E9C"
+    })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+      className: "t"
+    }, sl.label, " ", /*#__PURE__*/React.createElement("span", {
+      className: "s"
+    }, "· ", sl.hint)), /*#__PURE__*/React.createElement("div", {
+      className: "s"
+    }, v ? /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement(Icon, {
+      name: "users",
+      size: 11,
+      style: {
+        verticalAlign: -1
+      },
+      color: "#888E9C"
+    }), " ", v.followers, " · ", /*#__PURE__*/React.createElement(Icon, {
+      name: "eye",
+      size: 11,
+      style: {
+        verticalAlign: -1
+      },
+      color: "#888E9C"
+    }), " ", v.reach) : "нажми, чтобы внести")), /*#__PURE__*/React.createElement("span", {
+      className: "rc-tag"
+    }, "+", STAT_POINTS));
+  }), draft.key && /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal-bg",
+    onClick: () => setDraft({})
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal",
+    onClick: e => e.stopPropagation()
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 18
+    }
+  }, (STAT_SLOTS.find(x => x.key === draft.key) || {}).label), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 12
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "rc-typebtn on",
+    onClick: save
+  }, "Сохранить"), /*#__PURE__*/React.createElement(Icon, {
+    name: "x",
+    size: 22,
+    color: "#888E9C",
+    onClick: () => setDraft({})
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow",
+    style: {
+      marginBottom: 6
+    }
+  }, "Подписчики"), /*#__PURE__*/React.createElement("input", {
+    className: "rc-input",
+    type: "number",
+    inputMode: "numeric",
+    placeholder: "напр. 1240",
+    value: draft.followers,
+    onChange: e => setDraft({
+      ...draft,
+      followers: e.target.value
+    })
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow",
+    style: {
+      margin: "14px 0 6px"
+    }
+  }, "Охваты (проф. панель)"), /*#__PURE__*/React.createElement("input", {
+    className: "rc-input",
+    type: "number",
+    inputMode: "numeric",
+    placeholder: "напр. 8600",
+    value: draft.reach,
+    onChange: e => setDraft({
+      ...draft,
+      reach: e.target.value
+    })
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "rc-btn",
+    style: {
+      marginTop: 18
+    },
+    onClick: save
+  }, "Сохранить замер"))));
+}
+function Ideas({
+  state,
+  update
+}) {
+  const [form, setForm] = useState(null);
+  const add = () => {
+    if (!form.title.trim()) return;
+    update({
+      ideas: [{
+        id: Date.now(),
+        ...form,
+        ts: Date.now()
+      }, ...state.ideas]
+    });
+    setForm(null);
+  };
+  const del = id => update({
+    ideas: state.ideas.filter(i => i.id !== id)
+  });
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow"
+  }, "Записная книжка"), /*#__PURE__*/React.createElement("h1", {
+    className: "rc-h1"
+  }, "Идеи для съёмок 💡"), /*#__PURE__*/React.createElement("div", {
+    className: "rc-points-sub",
+    style: {
+      marginTop: 6
+    }
+  }, "Залетела идея — сразу фиксируй, чтобы не потерялась. Название, ссылка-референс и комментарий."), /*#__PURE__*/React.createElement("button", {
+    className: "rc-btn",
+    style: {
+      marginTop: 16
+    },
+    onClick: () => setForm({
+      title: "",
+      link: "",
+      comment: ""
+    })
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "plus",
+    size: 18,
+    color: "#1a120f"
+  }), " Добавить идею"), state.ideas.length === 0 && /*#__PURE__*/React.createElement("div", {
+    className: "rc-card",
+    style: {
+      marginTop: 14,
+      textAlign: "center",
+      color: "var(--muted)"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "center",
+      marginBottom: 8
+    }
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "lightbulb",
+    size: 28,
+    color: "#888E9C"
+  })), "Пока пусто. Первая идея — самая ценная."), state.ideas.map(idea => /*#__PURE__*/React.createElement("div", {
+    key: idea.id,
+    className: "rc-idea"
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      gap: 10
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "it"
+  }, idea.title), /*#__PURE__*/React.createElement("span", {
+    style: {
+      flexShrink: 0,
+      cursor: "pointer"
+    },
+    onClick: () => del(idea.id)
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "trash2",
+    size: 16,
+    color: "#888E9C"
+  }))), idea.link && /*#__PURE__*/React.createElement("a", {
+    href: idea.link,
+    target: "_blank",
+    rel: "noreferrer",
+    style: {
+      display: "inline-flex",
+      alignItems: "center",
+      gap: 5,
+      marginTop: 6
+    }
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "link",
+    size: 12,
+    color: "#FFDE59"
+  }), " ", idea.link), idea.comment && /*#__PURE__*/React.createElement("div", {
+    className: "ic"
+  }, idea.comment))), form && /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal-bg",
+    onClick: () => setForm(null)
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal",
+    onClick: e => e.stopPropagation()
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 18
+    }
+  }, "Новая идея"), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      alignItems: "center",
+      gap: 12
+    }
+  }, /*#__PURE__*/React.createElement("button", {
+    className: "rc-typebtn on",
+    onClick: add
+  }, "Сохранить"), /*#__PURE__*/React.createElement(Icon, {
+    name: "x",
+    size: 22,
+    color: "#888E9C",
+    onClick: () => setForm(null)
+  }))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow",
+    style: {
+      marginBottom: 6
+    }
+  }, "Название"), /*#__PURE__*/React.createElement("input", {
+    className: "rc-input",
+    placeholder: "Рилс «Утро ведущего»",
+    value: form.title,
+    onChange: e => setForm({
+      ...form,
+      title: e.target.value
+    })
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow",
+    style: {
+      margin: "14px 0 6px"
+    }
+  }, "Ссылка-референс"), /*#__PURE__*/React.createElement("input", {
+    className: "rc-input",
+    placeholder: "https://...",
+    value: form.link,
+    onChange: e => setForm({
+      ...form,
+      link: e.target.value
+    })
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow",
+    style: {
+      margin: "14px 0 6px"
+    }
+  }, "Комментарий"), /*#__PURE__*/React.createElement("textarea", {
+    className: "rc-input",
+    rows: 3,
+    placeholder: "что снять, какая музыка, идея монтажа...",
+    value: form.comment,
+    onChange: e => setForm({
+      ...form,
+      comment: e.target.value
+    })
+  }), /*#__PURE__*/React.createElement("button", {
+    className: "rc-btn",
+    style: {
+      marginTop: 18
+    },
+    onClick: add
+  }, "Сохранить идею"))));
+}
+function Rewards({
+  state,
+  s,
+  update
+}) {
+  const lvl = levelFor(s.points);
+  const badges = badgesFor(state, s);
+  const [extraForm, setExtraForm] = useState(false);
+  const [extraType, setExtraType] = useState(EXTRA_TYPES[0]);
+  const addExtra = () => {
+    update({
+      extras: [...state.extras, {
+        id: Date.now(),
+        type: extraType,
+        ts: Date.now()
+      }]
+    });
+    setExtraForm(false);
+  };
+  const delExtra = id => update({
+    extras: state.extras.filter(e => e.id !== id)
+  });
+  return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow"
+  }, "Геймификация"), /*#__PURE__*/React.createElement("h1", {
+    className: "rc-h1"
+  }, "Награды"), /*#__PURE__*/React.createElement("div", {
+    className: "rc-card",
+    style: {
+      marginTop: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 15,
+      marginBottom: 4
+    }
+  }, "Уровни"), LEVELS.map((l, i) => /*#__PURE__*/React.createElement("div", {
+    key: l.name,
+    className: "rc-level-row"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-level-dot " + (i <= lvl.idx ? "on" : "")
+  }, l.emoji), /*#__PURE__*/React.createElement("div", {
+    style: {
+      flex: 1
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 600,
+      fontSize: 14,
+      color: i <= lvl.idx ? "var(--text)" : "var(--muted)"
+    }
+  }, l.name), /*#__PURE__*/React.createElement("div", {
+    className: "s rc-muted",
+    style: {
+      fontSize: 12
+    }
+  }, "от ", l.min, " баллов")), i === lvl.idx && /*#__PURE__*/React.createElement("span", {
+    className: "rc-pill lime"
+  }, "сейчас"), i < lvl.idx && /*#__PURE__*/React.createElement(Icon, {
+    name: "check",
+    size: 18,
+    color: "#FFDE59"
+  })))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-section-h"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "ic"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "sparkles",
+    size: 16,
+    color: "#FFDE59"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "tt"
+  }, "Сверх плана")), /*#__PURE__*/React.createElement("div", {
+    className: "rc-points-sub",
+    style: {
+      margin: "0 4px 4px"
+    }
+  }, "Карусель, фото в ленту или лишний рилс — каждое +", EXTRA_POINTS, " балл."), /*#__PURE__*/React.createElement("button", {
+    className: "rc-btn ghost",
+    style: {
+      marginTop: 8
+    },
+    onClick: () => setExtraForm(true)
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "plus",
+    size: 18,
+    color: "#EEF1F4"
+  }), " Засчитать активность"), state.extras.map(e => /*#__PURE__*/React.createElement("div", {
+    key: e.id,
+    className: "rc-task done"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-check on"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "check",
+    size: 16,
+    color: "#1a120f",
+    strokeWidth: 3
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "t"
+  }, e.type), /*#__PURE__*/React.createElement("span", {
+    style: {
+      marginLeft: "auto",
+      cursor: "pointer"
+    },
+    onClick: () => delExtra(e.id)
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "trash2",
+    size: 15,
+    color: "#888E9C"
+  })))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-section-h"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "ic"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "award",
+    size: 16,
+    color: "#FFDE59"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "tt"
+  }, "Бейджи · ", badges.filter(b => b.got).length, "/", badges.length)), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      flexDirection: "column",
+      gap: 10,
+      marginTop: 4
+    }
+  }, badges.map(b => /*#__PURE__*/React.createElement("div", {
+    key: b.id,
+    className: "rc-badge " + (b.got ? "got" : "locked")
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "em"
+  }, b.got ? b.emoji : /*#__PURE__*/React.createElement(Icon, {
+    name: "lock",
+    size: 18,
+    color: "#888E9C"
+  })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 600,
+      fontSize: 14
+    }
+  }, b.name), /*#__PURE__*/React.createElement("div", {
+    className: "s rc-muted",
+    style: {
+      fontSize: 12
+    }
+  }, b.desc))))), extraForm && /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal-bg",
+    onClick: () => setExtraForm(false)
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal",
+    onClick: e => e.stopPropagation()
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 16
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 18
+    }
+  }, "Доп. активность"), /*#__PURE__*/React.createElement(Icon, {
+    name: "x",
+    size: 22,
+    color: "#888E9C",
+    onClick: () => setExtraForm(false)
+  })), /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      gap: 8,
+      flexWrap: "wrap"
+    }
+  }, EXTRA_TYPES.map(t => /*#__PURE__*/React.createElement("button", {
+    key: t,
+    className: "rc-typebtn " + (extraType === t ? "on" : ""),
+    onClick: () => setExtraType(t)
+  }, t))), /*#__PURE__*/React.createElement("button", {
+    className: "rc-btn",
+    style: {
+      marginTop: 20
+    },
+    onClick: addExtra
+  }, "Засчитать +", EXTRA_POINTS))));
+}
 
-    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+/* ====== МОДАЛКИ РЕЙТИНГА И АДМИНКИ ====== */
+function BoardModal({
+  data,
+  onClose
+}) {
+  return /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal-bg",
+    onClick: onClose
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal",
+    onClick: e => e.stopPropagation()
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 18
+    }
+  }, "🏆 Рейтинг лагеря"), /*#__PURE__*/React.createElement(Icon, {
+    name: "x",
+    size: 22,
+    color: "#888E9C",
+    onClick: onClose
+  })), (data || []).length === 0 && /*#__PURE__*/React.createElement("div", {
+    className: "rc-points-sub"
+  }, "Пока пусто."), (data || []).map(row => /*#__PURE__*/React.createElement("div", {
+    key: row.rank,
+    className: "rc-lb-row"
+  }, /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-rank" + (row.rank <= 3 ? " top" : "")
+  }, row.rank), /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-name"
+  }, row.name, row.me ? " · ты" : ""), /*#__PURE__*/React.createElement("span", {
+    className: "rc-lb-pts"
+  }, row.points)))));
+}
+function AdminModal({
+  data,
+  onClose
+}) {
+  const rows = data || [];
+  return /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal-bg",
+    onClick: onClose
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-modal",
+    onClick: e => e.stopPropagation()
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 14
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "rc-display",
+    style: {
+      fontWeight: 700,
+      fontSize: 18
+    }
+  }, "Участники · ", rows.length), /*#__PURE__*/React.createElement(Icon, {
+    name: "x",
+    size: 22,
+    color: "#888E9C",
+    onClick: onClose
+  })), rows.length === 0 && /*#__PURE__*/React.createElement("div", {
+    className: "rc-points-sub"
+  }, "Пока никто не подключился."), rows.map((r, i) => /*#__PURE__*/React.createElement("div", {
+    key: i,
+    className: "rc-admin-row"
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      display: "flex",
+      justifyContent: "space-between",
+      alignItems: "center"
+    }
+  }, /*#__PURE__*/React.createElement("div", {
+    style: {
+      fontWeight: 600,
+      fontSize: 14
+    }
+  }, i + 1, ". ", r.name, r.username ? " @" + r.username : ""), /*#__PURE__*/React.createElement("div", {
+    className: "rc-lb-pts"
+  }, r.points)), /*#__PURE__*/React.createElement("div", {
+    style: {
+      marginTop: 6,
+      fontSize: 12,
+      color: "var(--muted)"
+    }
+  }, "📸 ", r.stories, "/21 · 🎬 ", r.reels, "/9 · 🔥 ", r.streaks, " · 🎙️ ", r.efirs, "/2 · 📊 ", r.stats, "/4 · 💎 ", r.extras)))));
+}
+
+/* ====== ROOT ====== */
+function App() {
+  const [state, setState] = useState(initialState);
+  const [tab, setTab] = useState("home");
+  const [phase, setPhase] = useState("loading"); // loading | online | offline
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminData, setAdminData] = useState(null);
+  const [showBoard, setShowBoard] = useState(false);
+  const [showAdmin, setShowAdmin] = useState(false);
+  const ready = useRef(false);
+  const saveTimer = useRef(null);
+  useEffect(() => {
+    initTelegram();
+    if (!getInitData()) {
+      setState(loadState());
+      setPhase("offline");
+      ready.current = true;
+      return;
+    }
+    callApi("load").then(r => {
+      if (r && r.state) setState({
+        ...initialState,
+        ...r.state
+      });
+      setLeaderboard(r.leaderboard || []);
+      setIsAdmin(!!r.isAdmin);
+      setAdminData(r.admin || null);
+      setPhase("online");
+      ready.current = true;
+    }).catch(() => {
+      setState(loadState());
+      setPhase("offline");
+      ready.current = true;
+    });
+  }, []);
+  useEffect(() => {
+    if (!ready.current) return;
+    if (phase === "offline") {
+      saveLocal(state);
+      return;
+    }
+    if (phase !== "online") return;
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      callApi("save", state).catch(() => {});
+    }, 700);
+  }, [state, phase]);
+  const refreshBoard = () => {
+    if (phase !== "online") return;
+    callApi("load").then(r => {
+      setLeaderboard(r.leaderboard || []);
+      setIsAdmin(!!r.isAdmin);
+      setAdminData(r.admin || null);
+    }).catch(() => {});
+  };
+  const update = patch => setState(p => ({
+    ...p,
+    ...patch
+  }));
+  const s = useMemo(() => computeStats(state), [state]);
+  if (phase === "loading") {
+    return /*#__PURE__*/React.createElement("div", {
+      className: "rc-root"
+    }, /*#__PURE__*/React.createElement("style", null, CSS), /*#__PURE__*/React.createElement("div", {
+      style: {
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        minHeight: "100vh",
+        gap: 14
+      }
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "rc-spinner"
+    }), /*#__PURE__*/React.createElement("div", {
+      className: "rc-points-sub"
+    }, "Загружаем прогресс…")));
+  }
+  const tabs = [{
+    k: "home",
+    label: "Главная",
+    icon: "home"
+  }, {
+    k: "tasks",
+    label: "Задания",
+    icon: "list-checks"
+  }, {
+    k: "stats",
+    label: "Статистика",
+    icon: "bar-chart-3"
+  }, {
+    k: "ideas",
+    label: "Идеи",
+    icon: "lightbulb"
+  }, {
+    k: "rewards",
+    label: "Награды",
+    icon: "trophy"
+  }];
+  return /*#__PURE__*/React.createElement("div", {
+    className: "rc-root"
+  }, /*#__PURE__*/React.createElement("style", null, CSS), /*#__PURE__*/React.createElement("div", {
+    className: "rc-scroll",
+    key: tab
+  }, tab === "home" && /*#__PURE__*/React.createElement(Home, {
+    state: state,
+    s: s,
+    setTab: setTab,
+    leaderboard: leaderboard,
+    isAdmin: isAdmin,
+    phase: phase,
+    onBoard: () => {
+      refreshBoard();
+      setShowBoard(true);
+    },
+    onAdmin: () => {
+      refreshBoard();
+      setShowAdmin(true);
+    }
+  }), tab === "tasks" && /*#__PURE__*/React.createElement(Tasks, {
+    state: state,
+    update: update
+  }), tab === "stats" && /*#__PURE__*/React.createElement(Stats, {
+    state: state,
+    update: update
+  }), tab === "ideas" && /*#__PURE__*/React.createElement(Ideas, {
+    state: state,
+    update: update
+  }), tab === "rewards" && /*#__PURE__*/React.createElement(Rewards, {
+    state: state,
+    s: s,
+    update: update
+  })), showBoard && /*#__PURE__*/React.createElement(BoardModal, {
+    data: leaderboard,
+    onClose: () => setShowBoard(false)
+  }), showAdmin && /*#__PURE__*/React.createElement(AdminModal, {
+    data: adminData,
+    onClose: () => setShowAdmin(false)
+  }), /*#__PURE__*/React.createElement("nav", {
+    className: "rc-nav"
+  }, tabs.map(t => /*#__PURE__*/React.createElement("button", {
+    key: t.k,
+    className: tab === t.k ? "active" : "",
+    onClick: () => setTab(t.k)
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: t.icon,
+    size: 21,
+    color: tab === t.k ? "#FFDE59" : "#888E9C"
+  }), t.label))));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(App, null));
   </script>
 </body>
 </html>
