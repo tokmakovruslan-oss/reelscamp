@@ -3,16 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#0E0F13" />
+  <meta name="theme-color" content="#FFF6F4" />
   <title>Reels Camp</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
   <style>
-    :root { color-scheme: dark; }
+    :root { color-scheme: light; }
     * { margin:0; padding:0; }
     html, body, #root { min-height:100%; }
-    body { background:#0E0F13; -webkit-font-smoothing:antialiased; }
+    body { background:#FFF6F4; -webkit-font-smoothing:antialiased; }
   </style>
 </head>
 <body>
@@ -53,26 +53,59 @@ const WEEK_STREAK_BONUS = 5,
   EFIR_POINTS = 2,
   STAT_POINTS = 1,
   EXTRA_POINTS = 1;
-const REEL_DAYS = ["Пн", "Ср", "Пт"];
+const CAMP_DAYS = 21;
+const LEAD = 4; // 24 июля — пятница: 4 пустые клетки (Пн–Чт) в первой календарной неделе
+const WEEKS = 4;
+const weekOf = i => Math.floor((i + LEAD) / 7);
+const weekDayIdx = w => { const a = []; for (let i = 0; i < CAMP_DAYS; i++) if (weekOf(i) === w) a.push(i); return a; };
+// дни рилсов: 24 июля без рилса, 13 августа — финальный
+const REEL_DAY_IDX = [3, 5, 7, 10, 12, 14, 17, 19, 20];
+const REEL_WEEK = REEL_DAY_IDX.map(d => weekOf(d));
+const weekReelIdx = w => REEL_DAY_IDX.map((d, i) => i).filter(i => REEL_WEEK[i] === w);
+const CAMP_START = new Date(2026, 6, 24); // 24 июля 2026
+const MON = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
+const WDAY = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+function dayDate(i) { const d = new Date(CAMP_START.getTime()); d.setDate(d.getDate() + i); return d; }
+function fmtDay(i) { const d = dayDate(i); return d.getDate() + " " + MON[d.getMonth()]; }
+function wdayOf(i) { return WDAY[dayDate(i).getDay()]; }
+function weekRange(w) {
+  const dd = weekDayIdx(w);
+  const a = dayDate(dd[0]), b = dayDate(dd[dd.length - 1]);
+  return a.getMonth() === b.getMonth()
+    ? a.getDate() + "–" + b.getDate() + " " + MON[b.getMonth()]
+    : a.getDate() + " " + MON[a.getMonth()] + " – " + b.getDate() + " " + MON[b.getMonth()];
+}
+function todayIndex() {
+  const n = new Date();
+  const t = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime();
+  const st = new Date(CAMP_START.getFullYear(), CAMP_START.getMonth(), CAMP_START.getDate()).getTime();
+  return Math.round((t - st) / 86400000);
+}
+function campLabel() {
+  const i = todayIndex();
+  if (i < 0) return "Reels Camp · старт " + fmtDay(0);
+  if (i > 20) return "Reels Camp · завершён";
+  return "Reels Camp · день " + (i + 1) + " из 21";
+}
 const LEVELS = [{
   name: "Новичок",
   min: 0,
   emoji: "🌱"
 }, {
   name: "Разгон",
-  min: 15,
+  min: 16,
   emoji: "⚡"
 }, {
   name: "В потоке",
-  min: 30,
+  min: 32,
   emoji: "🌊"
 }, {
   name: "На волне",
-  min: 50,
+  min: 53,
   emoji: "🔥"
 }, {
   name: "Reels-мастер",
-  min: 68,
+  min: 72,
   emoji: "👑"
 }];
 const STAT_SLOTS = [{
@@ -96,6 +129,7 @@ const EXTRA_TYPES = ["Карусель", "Фото в ленту", "Reels све
 const initialState = {
   stories: Array(21).fill(false),
   reels: Array(9).fill(false),
+  v: 2,
   efirs: {
     intro: false,
     final: false
@@ -110,13 +144,28 @@ const initialState = {
   ideas: []
 };
 const STORAGE_KEY = "reelscamp:v1";
+function normalizeState(raw) {
+  const o = { ...initialState, ...(raw || {}) };
+  let r = Array.isArray(o.reels) ? o.reels.slice() : [];
+  if (o.v !== 2) {
+    if (r.length >= 9) r = r.slice(1, 9); // самый старый формат: убираем рилс 24 июля
+    r = r.slice(0, 8);
+    while (r.length < 8) r.push(false);
+    r.push(false); // новый рилс 13 августа
+    o.v = 2;
+  }
+  r = r.slice(0, 9);
+  while (r.length < 9) r.push(false);
+  o.reels = r;
+  let st = Array.isArray(o.stories) ? o.stories.slice(0, 21) : [];
+  while (st.length < 21) st.push(false);
+  o.stories = st;
+  return o;
+}
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return {
-      ...initialState,
-      ...JSON.parse(raw)
-    };
+    if (raw) return normalizeState(JSON.parse(raw));
   } catch (e) {}
   return initialState;
 }
@@ -147,8 +196,8 @@ function initTelegram() {
 }
 
 /* ====== ВЫЧИСЛЕНИЯ ====== */
-const weekStories = (st, w) => st.slice(w * 7, w * 7 + 7);
-const weekReels = (r, w) => r.slice(w * 3, w * 3 + 3);
+const weekStories = (st, w) => weekDayIdx(w).map(i => !!st[i]);
+const weekReels = (r, w) => weekReelIdx(w).map(i => !!r[i]);
 const weekComplete = (s, w) => weekStories(s.stories, w).every(Boolean) && weekReels(s.reels, w).every(Boolean);
 function computeStats(state) {
   const storiesDone = state.stories.filter(Boolean).length;
@@ -156,7 +205,7 @@ function computeStats(state) {
   const efirsDone = (state.efirs.intro ? 1 : 0) + (state.efirs.final ? 1 : 0);
   const statsDone = Object.values(state.stats).filter(Boolean).length;
   const extrasDone = state.extras.length;
-  const streakWeeks = [0, 1, 2].filter(w => weekComplete(state, w)).length;
+  const streakWeeks = Array.from({ length: WEEKS }, (_, w) => w).filter(w => weekComplete(state, w)).length;
   const points = storiesDone * STORY_POINTS + reelsDone * REEL_POINTS + efirsDone * EFIR_POINTS + statsDone * STAT_POINTS + extrasDone * EXTRA_POINTS + streakWeeks * WEEK_STREAK_BONUS;
   return {
     storiesDone,
@@ -209,9 +258,9 @@ function badgesFor(state, s) {
   }, {
     id: "fire",
     name: "Огонь не гаснет",
-    desc: "Все 3 недельных страйка",
+    desc: "Все 4 недельных страйка",
     emoji: "🔥",
-    got: s.streakWeeks >= 3
+    got: s.streakWeeks >= WEEKS
   }, {
     id: "extra",
     name: "Сверх плана",
@@ -290,24 +339,27 @@ function Icon({
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Unbounded:wght@400;600;700;800&family=Golos+Text:wght@400;500;600;700&display=swap');
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-.rc-root { --ink:#0E0F13; --surface:#16181F; --surface2:#1C1F29; --line:rgba(255,255,255,.07);
-  --lime:#FFDE59; --lime-soft:rgba(255,222,89,.15); --coral:#DD7B7C;
-  --grad:linear-gradient(135deg,#FFDE59 0%,#DD7B7C 100%); --text:#EEF1F4; --muted:#888E9C;
+.rc-root { --ink:#FFF6F4; --surface:#FFFFFF; --surface2:#FFF1EF; --line:rgba(160,52,75,.13);
+  --lime:#C2325A; --lime-soft:rgba(194,50,90,.11); --coral:#C74A2F;
+  --grad:linear-gradient(135deg,#FFB7BB 0%,#FF6C72 55%,#F5735C 100%); --text:#3D1620; --muted:#8E5C69;
   font-family:'Golos Text',sans-serif; color:var(--text); background:var(--ink);
   min-height:100vh; max-width:440px; margin:0 auto; position:relative; overflow-x:hidden; }
 .rc-root::before { content:""; position:fixed; inset:0; max-width:440px; margin:0 auto; pointer-events:none;
-  background:radial-gradient(420px 320px at 80% -5%, rgba(255,222,89,.14), transparent 60%),
-  radial-gradient(380px 300px at 0% 12%, rgba(221,123,124,.14), transparent 60%); }
+  background:radial-gradient(520px 380px at 88% -6%, rgba(255,183,187,.75), transparent 62%),
+  radial-gradient(460px 360px at -6% 16%, rgba(255,108,114,.38), transparent 62%),
+  radial-gradient(420px 420px at 50% 108%, rgba(245,115,92,.20), transparent 60%); }
 .rc-scroll { padding:18px 16px 110px; position:relative; z-index:1; }
 .rc-display { font-family:'Unbounded',sans-serif; letter-spacing:-.02em; }
 .rc-eyebrow { font-size:11px; letter-spacing:.16em; text-transform:uppercase; color:var(--muted); font-weight:600; }
-.rc-h1 { font-family:'Unbounded'; font-weight:800; font-size:26px; line-height:1.05; margin:2px 0 0; }
+.rc-h1 { font-family:'Unbounded'; font-weight:800; font-size:26px; line-height:1.05; margin:2px 0 0; color:#A0344B; }
 .rc-muted { color:var(--muted); }
 .rc-card { background:var(--surface); border:1px solid var(--line); border-radius:22px; padding:18px;
+  box-shadow:0 4px 18px rgba(160,52,75,.07);
   animation:rise .5s cubic-bezier(.2,.8,.2,1) both; }
 @keyframes rise { from{opacity:0; transform:translateY(12px);} to{opacity:1; transform:none;} }
-.rc-hero { background:linear-gradient(140deg, rgba(255,222,89,.12), rgba(221,123,124,.08) 60%, transparent), var(--surface);
-  border:1px solid var(--line); border-radius:26px; padding:20px; position:relative; overflow:hidden; }
+.rc-hero { background:linear-gradient(140deg, rgba(255,183,187,.42), rgba(255,108,114,.16) 62%, #FFFFFF), var(--surface);
+  border:1px solid var(--line); border-radius:26px; padding:20px; position:relative; overflow:hidden;
+  box-shadow:0 6px 22px rgba(160,52,75,.09); }
 .rc-ring-wrap { display:flex; align-items:center; gap:18px; }
 .rc-points { font-family:'Unbounded'; font-weight:800; font-size:40px; line-height:1;
   background:var(--grad); -webkit-background-clip:text; background-clip:text; color:transparent; }
@@ -317,21 +369,27 @@ const CSS = `
 .rc-pill.lime { background:var(--lime-soft); color:var(--lime); border-color:transparent; }
 .rc-pill.coral { background:rgba(221,123,124,.18); color:var(--coral); border-color:transparent; }
 .rc-grid21 { display:grid; grid-template-columns:repeat(7,1fr); gap:8px; margin-top:14px; }
+.rc-wdh { text-align:center; font-size:10px; font-weight:600; color:var(--muted); letter-spacing:.04em; }
 .rc-day { aspect-ratio:1; border-radius:13px; border:1px solid var(--line); background:var(--surface2);
   display:flex; align-items:center; justify-content:center; font-family:'Unbounded'; font-weight:700;
   font-size:13px; color:var(--muted); cursor:pointer; transition:transform .15s, background .2s; }
 .rc-day:active { transform:scale(.9); }
-.rc-day.done { background:var(--grad); color:#1a120f; border-color:transparent; box-shadow:0 4px 16px rgba(221,123,124,.3); }
+.rc-day.done { background:var(--grad); color:#4A1526; border-color:transparent; box-shadow:0 4px 14px rgba(255,108,114,.38); }
+.rc-day.today { border-color:#FF6C72; color:var(--lime); box-shadow:0 0 0 2px rgba(255,108,114,.28); }
+.rc-day.today.done { color:#4A1526; }
+.rc-day.future { opacity:.4; }
+.rc-day.dual { flex-direction:column; gap:0; line-height:1.05; }
+.rc-day .wd { font-size:8.5px; font-weight:600; opacity:.7; font-family:'Golos Text'; }
 .rc-stat-mini { flex:1; background:var(--surface2); border:1px solid var(--line); border-radius:16px; padding:12px 13px; }
 .rc-stat-mini .v { font-family:'Unbounded'; font-weight:700; font-size:18px; }
 .rc-stat-mini .l { font-size:11px; color:var(--muted); margin-top:2px; }
 .rc-task { display:flex; align-items:center; gap:12px; padding:13px 14px; border-radius:16px;
   background:var(--surface2); border:1px solid var(--line); margin-top:9px; cursor:pointer; transition:transform .12s; }
 .rc-task:active { transform:scale(.985); }
-.rc-task.done { background:var(--lime-soft); border-color:rgba(255,222,89,.3); }
+.rc-task.done { background:rgba(255,183,187,.28); border-color:rgba(255,108,114,.32); }
 .rc-check { width:26px; height:26px; border-radius:9px; border:2px solid var(--line);
   display:flex; align-items:center; justify-content:center; flex-shrink:0; transition:.2s; }
-.rc-check.on { background:var(--grad); border-color:transparent; color:#1a120f; }
+.rc-check.on { background:var(--grad); border-color:transparent; color:#4A1526; }
 .rc-task .t { font-weight:600; font-size:14px; }
 .rc-task .s { font-size:12px; color:var(--muted); }
 .rc-tag { margin-left:auto; font-family:'Unbounded'; font-weight:700; font-size:13px; color:var(--lime); }
@@ -340,22 +398,23 @@ const CSS = `
   display:flex; align-items:center; justify-content:center; border:1px solid var(--line); }
 .rc-section-h .tt { font-family:'Unbounded'; font-weight:700; font-size:15px; }
 .rc-btn { display:inline-flex; align-items:center; justify-content:center; gap:7px; width:100%;
-  padding:14px; border-radius:16px; border:none; background:var(--grad); color:#1a120f;
+  padding:14px; border-radius:16px; border:none; background:var(--grad); color:#4A1526;
+  box-shadow:0 4px 16px rgba(255,108,114,.30);
   font-family:'Golos Text'; font-weight:700; font-size:15px; cursor:pointer; transition:transform .12s; }
 .rc-btn:active { transform:scale(.98); }
 .rc-btn.ghost { background:var(--surface2); color:var(--text); border:1px solid var(--line); }
 .rc-input { width:100%; background:var(--surface2); border:1px solid var(--line); border-radius:14px;
   padding:13px 14px; color:var(--text); font-family:'Golos Text'; font-size:15px; outline:none; }
 .rc-input:focus { border-color:var(--lime); }
-.rc-input::placeholder { color:#5b606e; }
+.rc-input::placeholder { color:#C79AA4; }
 .rc-week-chip { display:flex; align-items:center; justify-content:space-between; padding:11px 14px;
   border-radius:14px; background:var(--surface2); border:1px solid var(--line); margin-top:9px; }
-.rc-streak-on { background:linear-gradient(120deg, rgba(221,123,124,.22), rgba(255,222,89,.14)); border-color:rgba(221,123,124,.4); }
+.rc-streak-on { background:linear-gradient(120deg, rgba(255,108,114,.26), rgba(255,183,187,.34)); border-color:rgba(255,108,114,.42); }
 .rc-badge { display:flex; gap:13px; align-items:center; padding:14px; border-radius:18px; background:var(--surface2); border:1px solid var(--line); }
 .rc-badge.locked { opacity:.45; }
 .rc-badge .em { width:46px; height:46px; border-radius:13px; background:var(--surface);
   display:flex; align-items:center; justify-content:center; font-size:24px; border:1px solid var(--line); flex-shrink:0; }
-.rc-badge.got .em { background:var(--lime-soft); border-color:transparent; }
+.rc-badge.got .em { background:rgba(255,183,187,.35); border-color:transparent; }
 .rc-level-row { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); }
 .rc-level-row:last-child { border-bottom:none; }
 .rc-level-dot { width:34px; height:34px; border-radius:11px; background:var(--surface2); border:1px solid var(--line);
@@ -368,25 +427,25 @@ const CSS = `
 .rc-lb-row { display:flex; align-items:center; gap:10px; padding:9px 0; border-bottom:1px solid var(--line); }
 .rc-lb-row:last-child { border-bottom:none; }
 .rc-lb-rank { width:26px; text-align:center; font-family:'Unbounded'; font-weight:700; font-size:13px; color:var(--muted); }
-.rc-lb-rank.top { color:#1a120f; background:var(--grad); border-radius:8px; padding:3px 0; }
+.rc-lb-rank.top { color:#4A1526; background:var(--grad); border-radius:8px; padding:3px 0; }
 .rc-lb-name { flex:1; font-size:14px; font-weight:600; }
 .rc-lb-pts { font-family:'Unbounded'; font-weight:700; font-size:14px; color:var(--lime); }
 .rc-admin-row { background:var(--surface2); border:1px solid var(--line); border-radius:14px; padding:12px 14px; margin-top:9px; }
 .rc-nav { position:fixed; bottom:0; left:0; right:0; max-width:440px; margin:0 auto; z-index:20;
-  background:rgba(14,15,19,.82); backdrop-filter:blur(16px); border-top:1px solid var(--line);
+  background:rgba(255,246,244,.90); backdrop-filter:blur(16px); border-top:1px solid var(--line);
   display:grid; grid-template-columns:repeat(5,1fr); padding:8px 6px calc(8px + env(safe-area-inset-bottom)); }
 .rc-nav button { background:none; border:none; color:var(--muted); display:flex; flex-direction:column;
   align-items:center; gap:3px; font-size:10px; font-weight:600; padding:6px 0; cursor:pointer; font-family:'Golos Text'; transition:color .2s; }
 .rc-nav button.active { color:var(--lime); }
-.rc-modal-bg { position:fixed; inset:0; max-width:440px; margin:0 auto; background:rgba(0,0,0,.6); z-index:1000; display:flex; align-items:flex-start; }
+.rc-modal-bg { position:fixed; inset:0; max-width:440px; margin:0 auto; background:rgba(61,22,32,.45); z-index:1000; display:flex; align-items:flex-start; }
 .rc-modal { background:var(--surface); border-radius:0 0 26px 26px; border-bottom:1px solid var(--line);
   padding:calc(18px + env(safe-area-inset-top)) 18px 26px; width:100%; max-height:88vh; overflow-y:auto;
   animation:slideup .3s cubic-bezier(.2,.8,.2,1); }
 @keyframes slideup { from{transform:translateY(-100%);} to{transform:none;} }
 .rc-typebtn { padding:9px 13px; border-radius:999px; border:1px solid var(--line); background:var(--surface2);
   font-family:'Golos Text'; font-weight:600; font-size:13px; color:var(--text); cursor:pointer; }
-.rc-typebtn.on { background:var(--grad); color:#1a120f; border-color:transparent; }
-.rc-spinner { width:34px; height:34px; border-radius:50%; border:3px solid rgba(255,255,255,.12); border-top-color:#FFDE59; animation:spin .8s linear infinite; }
+.rc-typebtn.on { background:var(--grad); color:#4A1526; border-color:transparent; }
+.rc-spinner { width:34px; height:34px; border-radius:50%; border:3px solid rgba(160,52,75,.15); border-top-color:#FF6C72; animation:spin .8s linear infinite; }
 @keyframes spin { to { transform:rotate(360deg); } }
 `;
 
@@ -419,16 +478,16 @@ function Ring({
     y2: "100%"
   }, /*#__PURE__*/React.createElement("stop", {
     offset: "0%",
-    stopColor: "#FFDE59"
+    stopColor: "#FFB7BB"
   }), /*#__PURE__*/React.createElement("stop", {
     offset: "100%",
-    stopColor: "#DD7B7C"
+    stopColor: "#FF6C72"
   }))), /*#__PURE__*/React.createElement("circle", {
     cx: "46",
     cy: "46",
     r: r,
     fill: "none",
-    stroke: "rgba(255,255,255,.08)",
+    stroke: "rgba(160,52,75,.14)",
     strokeWidth: "7"
   }), /*#__PURE__*/React.createElement("circle", {
     cx: "46",
@@ -503,7 +562,7 @@ function MiniChart({
       width: 12,
       height: 3,
       borderRadius: 2,
-      background: "#FFDE59"
+      background: "#C2325A"
     }
   }), "Подписчики"), /*#__PURE__*/React.createElement("span", {
     style: {
@@ -518,7 +577,7 @@ function MiniChart({
       width: 12,
       height: 3,
       borderRadius: 2,
-      background: "#DD7B7C"
+      background: "#F5735C"
     }
   }), "Охваты")), /*#__PURE__*/React.createElement("svg", {
     viewBox: "0 0 " + W + " " + H,
@@ -532,18 +591,18 @@ function MiniChart({
     x2: W - padR,
     y1: padT + (H - padT - padB) * g,
     y2: padT + (H - padT - padB) * g,
-    stroke: "rgba(255,255,255,.06)",
+    stroke: "rgba(160,52,75,.11)",
     strokeDasharray: "3 3"
   })), /*#__PURE__*/React.createElement("polyline", {
     fill: "none",
-    stroke: "#FFDE59",
+    stroke: "#C2325A",
     strokeWidth: "2.5",
     strokeLinejoin: "round",
     strokeLinecap: "round",
     points: poly("f")
   }), /*#__PURE__*/React.createElement("polyline", {
     fill: "none",
-    stroke: "#DD7B7C",
+    stroke: "#F5735C",
     strokeWidth: "2.5",
     strokeLinejoin: "round",
     strokeLinecap: "round",
@@ -554,17 +613,17 @@ function MiniChart({
     cx: x(i),
     cy: y(d.f),
     r: "3.5",
-    fill: "#FFDE59"
+    fill: "#C2325A"
   }), /*#__PURE__*/React.createElement("circle", {
     cx: x(i),
     cy: y(d.r),
     r: "3.5",
-    fill: "#DD7B7C"
+    fill: "#F5735C"
   }), /*#__PURE__*/React.createElement("text", {
     x: x(i),
     y: H - 8,
     textAnchor: "middle",
-    fill: "#888E9C",
+    fill: "#8E5C69",
     fontSize: "11",
     fontFamily: "Golos Text"
   }, d.name)))));
@@ -585,7 +644,7 @@ function Home({
   const me = (leaderboard || []).find(r => r.me);
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "rc-eyebrow"
-  }, "Reels Camp · 21 день"), /*#__PURE__*/React.createElement("h1", {
+  }, campLabel()), /*#__PURE__*/React.createElement("h1", {
     className: "rc-h1"
   }, "Твой прогресс 🚀"), /*#__PURE__*/React.createElement("div", {
     className: "rc-hero",
@@ -715,7 +774,7 @@ function Home({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "users",
     size: 18,
-    color: "#EEF1F4"
+    color: "#3D1620"
   }), " Админка: все участники"), /*#__PURE__*/React.createElement("div", {
     className: "rc-card",
     style: {
@@ -735,13 +794,25 @@ function Home({
     }
   }, "Календарь сторис"), /*#__PURE__*/React.createElement("span", {
     className: "rc-pill"
-  }, s.storiesDone, " из 21 дня")), /*#__PURE__*/React.createElement("div", {
-    className: "rc-grid21"
-  }, state.stories.map((d, i) => /*#__PURE__*/React.createElement("div", {
-    key: i,
-    className: "rc-day " + (d ? "done" : ""),
-    onClick: () => setTab("tasks")
-  }, i + 1))), /*#__PURE__*/React.createElement("div", {
+  }, fmtDay(0), " — ", fmtDay(20))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-grid21",
+    style: { marginTop: 14 }
+  }, ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].map(x => /*#__PURE__*/React.createElement("div", {
+    key: "h" + x,
+    className: "rc-wdh"
+  }, x))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-grid21",
+    style: { marginTop: 6 }
+  }, Array.from({ length: LEAD + CAMP_DAYS }, (_, c) => c).map(c => {
+    const i = c - LEAD;
+    if (i < 0) return /*#__PURE__*/React.createElement("div", { key: "e" + c });
+    const d = state.stories[i];
+    return /*#__PURE__*/React.createElement("div", {
+      key: i,
+      className: "rc-day " + (d ? "done " : "") + (i === todayIndex() ? "today " : "") + (i > todayIndex() ? "future" : ""),
+      onClick: () => setTab("tasks")
+    }, dayDate(i).getDate());
+  })), /*#__PURE__*/React.createElement("div", {
     className: "rc-points-sub",
     style: {
       marginTop: 12
@@ -762,7 +833,7 @@ function Home({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "zap",
     size: 18,
-    color: "#1a120f"
+    color: "#4A1526"
   }), " Отметить сегодняшние действия"));
 }
 function Tasks({
@@ -789,11 +860,43 @@ function Tasks({
       [k]: !state.efirs[k]
     }
   });
+  const efirHead = title => /*#__PURE__*/React.createElement("div", {
+    className: "rc-section-h"
+  }, /*#__PURE__*/React.createElement("div", {
+    className: "ic"
+  }, /*#__PURE__*/React.createElement(Icon, {
+    name: "radio",
+    size: 16,
+    color: "#C2325A"
+  })), /*#__PURE__*/React.createElement("div", {
+    className: "tt"
+  }, title));
+  const efirRow = (k, t, sub) => {
+    const on = state.efirs[k];
+    return /*#__PURE__*/React.createElement("div", {
+      key: k,
+      className: "rc-task " + (on ? "done" : ""),
+      onClick: () => toggleEfir(k)
+    }, /*#__PURE__*/React.createElement("div", {
+      className: "rc-check " + (on ? "on" : "")
+    }, on && /*#__PURE__*/React.createElement(Icon, {
+      name: "check",
+      size: 16,
+      color: "#4A1526",
+      strokeWidth: 3
+    })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
+      className: "t"
+    }, t), /*#__PURE__*/React.createElement("div", {
+      className: "s"
+    }, sub)), /*#__PURE__*/React.createElement("span", {
+      className: "rc-tag"
+    }, "+", EFIR_POINTS));
+  };
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "rc-eyebrow"
   }, "Чек-лист лагеря"), /*#__PURE__*/React.createElement("h1", {
     className: "rc-h1"
-  }, "Задания"), [0, 1, 2].map(w => {
+  }, "Задания"), efirHead("Старт лагеря"), efirRow("intro", "Вводный эфир", "знакомимся, разбираем план"), Array.from({ length: WEEKS }, (_, w) => w).map(w => {
     const streak = weekComplete(state, w);
     return /*#__PURE__*/React.createElement("div", {
       key: w
@@ -804,10 +907,10 @@ function Tasks({
     }, /*#__PURE__*/React.createElement(Icon, {
       name: "camera",
       size: 16,
-      color: "#FFDE59"
+      color: "#C2325A"
     })), /*#__PURE__*/React.createElement("div", {
       className: "tt"
-    }, "Сторис · Неделя ", w + 1), streak && /*#__PURE__*/React.createElement("span", {
+    }, "Неделя ", w + 1, " · ", weekRange(w)), streak && /*#__PURE__*/React.createElement("span", {
       className: "rc-pill coral",
       style: {
         marginLeft: "auto"
@@ -815,7 +918,7 @@ function Tasks({
     }, /*#__PURE__*/React.createElement(Icon, {
       name: "flame",
       size: 13,
-      color: "#DD7B7C"
+      color: "#C74A2F"
     }), " +", WEEK_STREAK_BONUS)), /*#__PURE__*/React.createElement("div", {
       style: {
         display: "grid",
@@ -823,13 +926,17 @@ function Tasks({
         gap: 8,
         marginTop: 4
       }
-    }, weekStories(state.stories, w).map((d, j) => {
-      const i = w * 7 + j;
+    }, weekDayIdx(w).map((i, j) => {
+      const d = state.stories[i];
+      const col = (dayDate(i).getDay() + 6) % 7 + 1;
       return /*#__PURE__*/React.createElement("div", {
         key: i,
-        className: "rc-day " + (d ? "done" : ""),
+        className: "rc-day dual " + (d ? "done " : "") + (i === todayIndex() ? "today " : "") + (i > todayIndex() ? "future" : ""),
+        style: j === 0 ? { gridColumnStart: col } : undefined,
         onClick: () => toggleStory(i)
-      }, i + 1);
+      }, /*#__PURE__*/React.createElement("span", {
+        className: "wd"
+      }, wdayOf(i)), /*#__PURE__*/React.createElement("span", null, dayDate(i).getDate()));
     })), /*#__PURE__*/React.createElement("div", {
       className: "rc-week-chip " + (streak ? "rc-streak-on" : "")
     }, /*#__PURE__*/React.createElement("span", {
@@ -837,11 +944,14 @@ function Tasks({
         fontSize: 13,
         fontWeight: 600
       }
-    }, streak ? "🔥 Страйк недели закрыт!" : "Закрой 7 сторис + 3 рилса → страйк"), /*#__PURE__*/React.createElement("span", {
+    }, streak ? "🔥 Страйк недели закрыт!" : "Закрой " + weekDayIdx(w).length + " сторис" + (weekReelIdx(w).length ? " + " + weekReelIdx(w).length + " рилса" : "") + " → страйк"), /*#__PURE__*/React.createElement("span", {
       className: "rc-tag"
-    }, weekStories(state.stories, w).filter(Boolean).length, "/7")), REEL_DAYS.map((day, j) => {
-      const i = w * 3 + j,
-        on = state.reels[i];
+    }, weekStories(state.stories, w).filter(Boolean).length, "/", weekDayIdx(w).length)), weekReelIdx(w).length === 0 && /*#__PURE__*/React.createElement("div", {
+      className: "rc-points-sub",
+      style: { margin: "8px 4px 0" }
+    }, "На этой неделе рилсов нет — только сторис."), weekReelIdx(w).map(i => {
+      const on = state.reels[i],
+        di = REEL_DAY_IDX[i];
       return /*#__PURE__*/React.createElement("div", {
         key: i,
         className: "rc-task " + (on ? "done" : ""),
@@ -851,55 +961,17 @@ function Tasks({
       }, on && /*#__PURE__*/React.createElement(Icon, {
         name: "check",
         size: 16,
-        color: "#1a120f",
+        color: "#4A1526",
         strokeWidth: 3
       })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
         className: "t"
-      }, "Рилс · ", day), /*#__PURE__*/React.createElement("div", {
+      }, "Рилс · ", wdayOf(di), ", ", fmtDay(di)), /*#__PURE__*/React.createElement("div", {
         className: "s"
       }, "задание дня · публикация")), /*#__PURE__*/React.createElement("span", {
         className: "rc-tag"
       }, "+", REEL_POINTS));
     }));
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "rc-section-h"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "ic"
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: "radio",
-    size: 16,
-    color: "#FFDE59"
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "tt"
-  }, "Эфиры")), [{
-    k: "intro",
-    t: "Вводный эфир",
-    s: "знакомимся, разбираем план"
-  }, {
-    k: "final",
-    t: "Финальный эфир",
-    s: "подводим результаты"
-  }].map(e => {
-    const on = state.efirs[e.k];
-    return /*#__PURE__*/React.createElement("div", {
-      key: e.k,
-      className: "rc-task " + (on ? "done" : ""),
-      onClick: () => toggleEfir(e.k)
-    }, /*#__PURE__*/React.createElement("div", {
-      className: "rc-check " + (on ? "on" : "")
-    }, on && /*#__PURE__*/React.createElement(Icon, {
-      name: "check",
-      size: 16,
-      color: "#1a120f",
-      strokeWidth: 3
-    })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
-      className: "t"
-    }, e.t), /*#__PURE__*/React.createElement("div", {
-      className: "s"
-    }, e.s)), /*#__PURE__*/React.createElement("span", {
-      className: "rc-tag"
-    }, "+", EFIR_POINTS));
-  }));
+  }), efirHead("Финал лагеря"), efirRow("final", "Финальный эфир", "подводим результаты"));
 }
 function Stats({
   state,
@@ -976,7 +1048,7 @@ function Stats({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "bar-chart-3",
     size: 16,
-    color: "#FFDE59"
+    color: "#C2325A"
   })), /*#__PURE__*/React.createElement("div", {
     className: "tt"
   }, "Замеры")), STAT_SLOTS.map(sl => {
@@ -990,12 +1062,12 @@ function Stats({
     }, v ? /*#__PURE__*/React.createElement(Icon, {
       name: "check",
       size: 16,
-      color: "#1a120f",
+      color: "#4A1526",
       strokeWidth: 3
     }) : /*#__PURE__*/React.createElement(Icon, {
       name: "plus",
       size: 16,
-      color: "#888E9C"
+      color: "#8E5C69"
     })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
       className: "t"
     }, sl.label, " ", /*#__PURE__*/React.createElement("span", {
@@ -1008,14 +1080,14 @@ function Stats({
       style: {
         verticalAlign: -1
       },
-      color: "#888E9C"
+      color: "#8E5C69"
     }), " ", v.followers, " · ", /*#__PURE__*/React.createElement(Icon, {
       name: "eye",
       size: 11,
       style: {
         verticalAlign: -1
       },
-      color: "#888E9C"
+      color: "#8E5C69"
     }), " ", v.reach) : "нажми, чтобы внести")), /*#__PURE__*/React.createElement("span", {
       className: "rc-tag"
     }, "+", STAT_POINTS));
@@ -1050,7 +1122,7 @@ function Stats({
   }, "Сохранить"), /*#__PURE__*/React.createElement(Icon, {
     name: "x",
     size: 22,
-    color: "#888E9C",
+    color: "#8E5C69",
     onClick: () => setDraft({})
   }))), /*#__PURE__*/React.createElement("div", {
     className: "rc-eyebrow",
@@ -1131,7 +1203,7 @@ function Ideas({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "plus",
     size: 18,
-    color: "#1a120f"
+    color: "#4A1526"
   }), " Добавить идею"), state.ideas.length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "rc-card",
     style: {
@@ -1148,7 +1220,7 @@ function Ideas({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "lightbulb",
     size: 28,
-    color: "#888E9C"
+    color: "#8E5C69"
   })), "Пока пусто. Первая идея — самая ценная."), state.ideas.map(idea => /*#__PURE__*/React.createElement("div", {
     key: idea.id,
     className: "rc-idea"
@@ -1169,7 +1241,7 @@ function Ideas({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "trash2",
     size: 16,
-    color: "#888E9C"
+    color: "#8E5C69"
   }))), idea.link && /*#__PURE__*/React.createElement("a", {
     href: idea.link,
     target: "_blank",
@@ -1183,7 +1255,7 @@ function Ideas({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "link",
     size: 12,
-    color: "#FFDE59"
+    color: "#C2325A"
   }), " ", idea.link), idea.comment && /*#__PURE__*/React.createElement("div", {
     className: "ic"
   }, idea.comment))), form && /*#__PURE__*/React.createElement("div", {
@@ -1217,7 +1289,7 @@ function Ideas({
   }, "Сохранить"), /*#__PURE__*/React.createElement(Icon, {
     name: "x",
     size: 22,
-    color: "#888E9C",
+    color: "#8E5C69",
     onClick: () => setForm(null)
   }))), /*#__PURE__*/React.createElement("div", {
     className: "rc-eyebrow",
@@ -1330,7 +1402,7 @@ function Rewards({
   }, "сейчас"), i < lvl.idx && /*#__PURE__*/React.createElement(Icon, {
     name: "check",
     size: 18,
-    color: "#FFDE59"
+    color: "#C2325A"
   })))), /*#__PURE__*/React.createElement("div", {
     className: "rc-section-h"
   }, /*#__PURE__*/React.createElement("div", {
@@ -1338,7 +1410,7 @@ function Rewards({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "sparkles",
     size: 16,
-    color: "#FFDE59"
+    color: "#C2325A"
   })), /*#__PURE__*/React.createElement("div", {
     className: "tt"
   }, "Сверх плана")), /*#__PURE__*/React.createElement("div", {
@@ -1355,7 +1427,7 @@ function Rewards({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "plus",
     size: 18,
-    color: "#EEF1F4"
+    color: "#3D1620"
   }), " Засчитать активность"), state.extras.map(e => /*#__PURE__*/React.createElement("div", {
     key: e.id,
     className: "rc-task done"
@@ -1364,7 +1436,7 @@ function Rewards({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "check",
     size: 16,
-    color: "#1a120f",
+    color: "#4A1526",
     strokeWidth: 3
   })), /*#__PURE__*/React.createElement("div", {
     className: "t"
@@ -1377,7 +1449,7 @@ function Rewards({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "trash2",
     size: 15,
-    color: "#888E9C"
+    color: "#8E5C69"
   })))), /*#__PURE__*/React.createElement("div", {
     className: "rc-section-h"
   }, /*#__PURE__*/React.createElement("div", {
@@ -1385,7 +1457,7 @@ function Rewards({
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "award",
     size: 16,
-    color: "#FFDE59"
+    color: "#C2325A"
   })), /*#__PURE__*/React.createElement("div", {
     className: "tt"
   }, "Бейджи · ", badges.filter(b => b.got).length, "/", badges.length)), /*#__PURE__*/React.createElement("div", {
@@ -1403,7 +1475,7 @@ function Rewards({
   }, b.got ? b.emoji : /*#__PURE__*/React.createElement(Icon, {
     name: "lock",
     size: 18,
-    color: "#888E9C"
+    color: "#8E5C69"
   })), /*#__PURE__*/React.createElement("div", null, /*#__PURE__*/React.createElement("div", {
     style: {
       fontWeight: 600,
@@ -1436,7 +1508,7 @@ function Rewards({
   }, "Доп. активность"), /*#__PURE__*/React.createElement(Icon, {
     name: "x",
     size: 22,
-    color: "#888E9C",
+    color: "#8E5C69",
     onClick: () => setExtraForm(false)
   })), /*#__PURE__*/React.createElement("div", {
     style: {
@@ -1484,7 +1556,7 @@ function BoardModal({
   }, "🏆 Рейтинг лагеря"), /*#__PURE__*/React.createElement(Icon, {
     name: "x",
     size: 22,
-    color: "#888E9C",
+    color: "#8E5C69",
     onClick: onClose
   })), (data || []).length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "rc-points-sub"
@@ -1526,7 +1598,7 @@ function AdminModal({
   }, "Участники · ", rows.length), /*#__PURE__*/React.createElement(Icon, {
     name: "x",
     size: 22,
-    color: "#888E9C",
+    color: "#8E5C69",
     onClick: onClose
   })), rows.length === 0 && /*#__PURE__*/React.createElement("div", {
     className: "rc-points-sub"
@@ -1576,10 +1648,7 @@ function App() {
       return;
     }
     callApi("load").then(r => {
-      if (r && r.state) setState({
-        ...initialState,
-        ...r.state
-      });
+      if (r && r.state) setState(normalizeState(r.state));
       setLeaderboard(r.leaderboard || []);
       setIsAdmin(!!r.isAdmin);
       setAdminData(r.admin || null);
@@ -1703,7 +1772,7 @@ function App() {
   }, /*#__PURE__*/React.createElement(Icon, {
     name: t.icon,
     size: 21,
-    color: tab === t.k ? "#FFDE59" : "#888E9C"
+    color: tab === t.k ? "#C2325A" : "#8E5C69"
   }), t.label))));
 }
 ReactDOM.createRoot(document.getElementById("root")).render(/*#__PURE__*/React.createElement(App, null));
