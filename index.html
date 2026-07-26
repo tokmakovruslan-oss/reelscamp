@@ -719,7 +719,7 @@ function Home({
     }
   }, s.streakWeeks), /*#__PURE__*/React.createElement("div", {
     className: "l"
-  }, "страйка"))), phase === "online" && (leaderboard || []).length > 0 && /*#__PURE__*/React.createElement("div", {
+  }, "страйка"))), isAdmin && phase === "online" && (leaderboard || []).length > 0 && /*#__PURE__*/React.createElement("div", {
     className: "rc-card",
     style: {
       marginTop: 12
