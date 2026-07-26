@@ -67,6 +67,7 @@ const MON = ["января", "февраля", "марта", "апреля", "м
 const WDAY = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 function dayDate(i) { const d = new Date(CAMP_START.getTime()); d.setDate(d.getDate() + i); return d; }
 function fmtDay(i) { const d = dayDate(i); return d.getDate() + " " + MON[d.getMonth()]; }
+function fmtTs(ts) { const d = new Date(ts); return d.getDate() + " " + MON[d.getMonth()]; }
 function wdayOf(i) { return WDAY[dayDate(i).getDay()]; }
 function weekRange(w) {
   const dd = weekDayIdx(w);
@@ -1348,11 +1349,21 @@ function Rewards({
   const badges = badgesFor(state, s);
   const [extraForm, setExtraForm] = useState(false);
   const [extraType, setExtraType] = useState(EXTRA_TYPES[0]);
+  const [extraName, setExtraName] = useState("");
+  const [extraLink, setExtraLink] = useState("");
+  const openExtra = () => {
+    setExtraType(EXTRA_TYPES[0]);
+    setExtraName("");
+    setExtraLink("");
+    setExtraForm(true);
+  };
   const addExtra = () => {
     update({
       extras: [...state.extras, {
         id: Date.now(),
         type: extraType,
+        name: extraName.trim(),
+        link: extraLink.trim(),
         ts: Date.now()
       }]
     });
@@ -1418,19 +1429,20 @@ function Rewards({
     style: {
       margin: "0 4px 4px"
     }
-  }, "Карусель, фото в ленту или лишний рилс — каждое +", EXTRA_POINTS, " балл."), /*#__PURE__*/React.createElement("button", {
+  }, "Карусель, фото в ленту или лишний рилс — каждое +", EXTRA_POINTS, " балл. Можно подписать и указать ссылку, чтобы не запутаться."), /*#__PURE__*/React.createElement("button", {
     className: "rc-btn ghost",
     style: {
       marginTop: 8
     },
-    onClick: () => setExtraForm(true)
+    onClick: openExtra
   }, /*#__PURE__*/React.createElement(Icon, {
     name: "plus",
     size: 18,
     color: "#3D1620"
   }), " Засчитать активность"), state.extras.map(e => /*#__PURE__*/React.createElement("div", {
     key: e.id,
-    className: "rc-task done"
+    className: "rc-task done",
+    style: { cursor: "default" }
   }, /*#__PURE__*/React.createElement("div", {
     className: "rc-check on"
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -1439,11 +1451,22 @@ function Rewards({
     color: "#4A1526",
     strokeWidth: 3
   })), /*#__PURE__*/React.createElement("div", {
+    style: { minWidth: 0, flex: 1 }
+  }, /*#__PURE__*/React.createElement("div", {
     className: "t"
-  }, e.type), /*#__PURE__*/React.createElement("span", {
+  }, e.name ? e.name : e.type), /*#__PURE__*/React.createElement("div", {
+    className: "s",
+    style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }
+  }, e.name ? e.type + " · " : "", e.ts ? fmtTs(e.ts) : "", e.link ? /*#__PURE__*/React.createElement("a", {
+    href: e.link,
+    target: "_blank",
+    rel: "noreferrer",
+    onClick: ev => ev.stopPropagation(),
+    style: { color: "var(--lime)", display: "inline-flex", alignItems: "center", gap: 3 }
+  }, /*#__PURE__*/React.createElement(Icon, { name: "link", size: 11, color: "#C2325A" }), "ссылка") : "")), /*#__PURE__*/React.createElement("span", {
     style: {
-      marginLeft: "auto",
-      cursor: "pointer"
+      cursor: "pointer",
+      alignSelf: "flex-start"
     },
     onClick: () => delExtra(e.id)
   }, /*#__PURE__*/React.createElement(Icon, {
@@ -1520,10 +1543,26 @@ function Rewards({
     key: t,
     className: "rc-typebtn " + (extraType === t ? "on" : ""),
     onClick: () => setExtraType(t)
-  }, t))), /*#__PURE__*/React.createElement("button", {
+  }, t))), /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow",
+    style: { margin: "16px 0 6px" }
+  }, "Название (необязательно)"), /*#__PURE__*/React.createElement("input", {
+    className: "rc-input",
+    placeholder: "напр. Карусель про кофе",
+    value: extraName,
+    onChange: ev => setExtraName(ev.target.value)
+  }), /*#__PURE__*/React.createElement("div", {
+    className: "rc-eyebrow",
+    style: { margin: "14px 0 6px" }
+  }, "Ссылка на пост (необязательно)"), /*#__PURE__*/React.createElement("input", {
+    className: "rc-input",
+    placeholder: "https://...",
+    value: extraLink,
+    onChange: ev => setExtraLink(ev.target.value)
+  }), /*#__PURE__*/React.createElement("button", {
     className: "rc-btn",
     style: {
-      marginTop: 20
+      marginTop: 18
     },
     onClick: addExtra
   }, "Засчитать +", EXTRA_POINTS))));
