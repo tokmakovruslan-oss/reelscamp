@@ -837,6 +837,58 @@ function Home({
     color: "#4A1526"
   }), " Отметить сегодняшние действия"));
 }
+function ExtraSection({ state, update }) {
+  const [extraForm, setExtraForm] = useState(false);
+  const [extraType, setExtraType] = useState(EXTRA_TYPES[0]);
+  const [extraName, setExtraName] = useState("");
+  const [extraLink, setExtraLink] = useState("");
+  const openExtra = () => { setExtraType(EXTRA_TYPES[0]); setExtraName(""); setExtraLink(""); setExtraForm(true); };
+  const addExtra = () => {
+    update({ extras: [...state.extras, { id: Date.now(), type: extraType, name: extraName.trim(), link: extraLink.trim(), ts: Date.now() }] });
+    setExtraForm(false);
+  };
+  const delExtra = id => update({ extras: state.extras.filter(e => e.id !== id) });
+  const h = React.createElement;
+  return h(React.Fragment, null,
+    h("div", { className: "rc-section-h" },
+      h("div", { className: "ic" }, h(Icon, { name: "sparkles", size: 16, color: "#C2325A" })),
+      h("div", { className: "tt" }, "Сверх плана")
+    ),
+    h("div", { className: "rc-points-sub", style: { margin: "0 4px 4px" } },
+      "Карусель, фото в ленту или лишний рилс — каждое +", EXTRA_POINTS, " балл. Можно подписать и указать ссылку, чтобы не запутаться."),
+    h("button", { className: "rc-btn ghost", style: { marginTop: 8 }, onClick: openExtra },
+      h(Icon, { name: "plus", size: 18, color: "#3D1620" }), " Засчитать активность"),
+    state.extras.map(e => h("div", { key: e.id, className: "rc-task done", style: { cursor: "default" } },
+      h("div", { className: "rc-check on" }, h(Icon, { name: "check", size: 16, color: "#4A1526", strokeWidth: 3 })),
+      h("div", { style: { minWidth: 0, flex: 1 } },
+        h("div", { className: "t" }, e.name ? e.name : e.type),
+        h("div", { className: "s", style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" } },
+          e.name ? e.type + " · " : "", e.ts ? fmtTs(e.ts) : "",
+          e.link ? h("a", { href: e.link, target: "_blank", rel: "noreferrer", onClick: ev => ev.stopPropagation(), style: { color: "var(--lime)", display: "inline-flex", alignItems: "center", gap: 3 } },
+            h(Icon, { name: "link", size: 11, color: "#C2325A" }), "ссылка") : ""
+        )
+      ),
+      h("span", { style: { cursor: "pointer", alignSelf: "flex-start" }, onClick: () => delExtra(e.id) },
+        h(Icon, { name: "trash2", size: 15, color: "#8E5C69" }))
+    )),
+    extraForm && h("div", { className: "rc-modal-bg", onClick: () => setExtraForm(false) },
+      h("div", { className: "rc-modal", onClick: e => e.stopPropagation() },
+        h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 } },
+          h("div", { className: "rc-display", style: { fontWeight: 700, fontSize: 18 } }, "Доп. активность"),
+          h(Icon, { name: "x", size: 22, color: "#8E5C69", onClick: () => setExtraForm(false) })
+        ),
+        h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap" } },
+          EXTRA_TYPES.map(t => h("button", { key: t, className: "rc-typebtn " + (extraType === t ? "on" : ""), onClick: () => setExtraType(t) }, t))
+        ),
+        h("div", { className: "rc-eyebrow", style: { margin: "16px 0 6px" } }, "Название (необязательно)"),
+        h("input", { className: "rc-input", placeholder: "напр. Карусель про кофе", value: extraName, onChange: ev => setExtraName(ev.target.value) }),
+        h("div", { className: "rc-eyebrow", style: { margin: "14px 0 6px" } }, "Ссылка на пост (необязательно)"),
+        h("input", { className: "rc-input", placeholder: "https://...", value: extraLink, onChange: ev => setExtraLink(ev.target.value) }),
+        h("button", { className: "rc-btn", style: { marginTop: 18 }, onClick: addExtra }, "Засчитать +", EXTRA_POINTS)
+      )
+    )
+  );
+}
 function Tasks({
   state,
   update
@@ -972,7 +1024,10 @@ function Tasks({
         className: "rc-tag"
       }, "+", REEL_POINTS));
     }));
-  }), efirHead("Финал лагеря"), efirRow("final", "Финальный эфир", "подводим результаты"));
+  }), efirHead("Финал лагеря"), efirRow("final", "Финальный эфир", "подводим результаты"), /*#__PURE__*/React.createElement(ExtraSection, {
+    state: state,
+    update: update
+  }));
 }
 function Stats({
   state,
@@ -1347,31 +1402,6 @@ function Rewards({
 }) {
   const lvl = levelFor(s.points);
   const badges = badgesFor(state, s);
-  const [extraForm, setExtraForm] = useState(false);
-  const [extraType, setExtraType] = useState(EXTRA_TYPES[0]);
-  const [extraName, setExtraName] = useState("");
-  const [extraLink, setExtraLink] = useState("");
-  const openExtra = () => {
-    setExtraType(EXTRA_TYPES[0]);
-    setExtraName("");
-    setExtraLink("");
-    setExtraForm(true);
-  };
-  const addExtra = () => {
-    update({
-      extras: [...state.extras, {
-        id: Date.now(),
-        type: extraType,
-        name: extraName.trim(),
-        link: extraLink.trim(),
-        ts: Date.now()
-      }]
-    });
-    setExtraForm(false);
-  };
-  const delExtra = id => update({
-    extras: state.extras.filter(e => e.id !== id)
-  });
   return /*#__PURE__*/React.createElement(React.Fragment, null, /*#__PURE__*/React.createElement("div", {
     className: "rc-eyebrow"
   }, "Геймификация"), /*#__PURE__*/React.createElement("h1", {
@@ -1419,65 +1449,6 @@ function Rewards({
   }, /*#__PURE__*/React.createElement("div", {
     className: "ic"
   }, /*#__PURE__*/React.createElement(Icon, {
-    name: "sparkles",
-    size: 16,
-    color: "#C2325A"
-  })), /*#__PURE__*/React.createElement("div", {
-    className: "tt"
-  }, "Сверх плана")), /*#__PURE__*/React.createElement("div", {
-    className: "rc-points-sub",
-    style: {
-      margin: "0 4px 4px"
-    }
-  }, "Карусель, фото в ленту или лишний рилс — каждое +", EXTRA_POINTS, " балл. Можно подписать и указать ссылку, чтобы не запутаться."), /*#__PURE__*/React.createElement("button", {
-    className: "rc-btn ghost",
-    style: {
-      marginTop: 8
-    },
-    onClick: openExtra
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: "plus",
-    size: 18,
-    color: "#3D1620"
-  }), " Засчитать активность"), state.extras.map(e => /*#__PURE__*/React.createElement("div", {
-    key: e.id,
-    className: "rc-task done",
-    style: { cursor: "default" }
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rc-check on"
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: "check",
-    size: 16,
-    color: "#4A1526",
-    strokeWidth: 3
-  })), /*#__PURE__*/React.createElement("div", {
-    style: { minWidth: 0, flex: 1 }
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "t"
-  }, e.name ? e.name : e.type), /*#__PURE__*/React.createElement("div", {
-    className: "s",
-    style: { display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }
-  }, e.name ? e.type + " · " : "", e.ts ? fmtTs(e.ts) : "", e.link ? /*#__PURE__*/React.createElement("a", {
-    href: e.link,
-    target: "_blank",
-    rel: "noreferrer",
-    onClick: ev => ev.stopPropagation(),
-    style: { color: "var(--lime)", display: "inline-flex", alignItems: "center", gap: 3 }
-  }, /*#__PURE__*/React.createElement(Icon, { name: "link", size: 11, color: "#C2325A" }), "ссылка") : "")), /*#__PURE__*/React.createElement("span", {
-    style: {
-      cursor: "pointer",
-      alignSelf: "flex-start"
-    },
-    onClick: () => delExtra(e.id)
-  }, /*#__PURE__*/React.createElement(Icon, {
-    name: "trash2",
-    size: 15,
-    color: "#8E5C69"
-  })))), /*#__PURE__*/React.createElement("div", {
-    className: "rc-section-h"
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "ic"
-  }, /*#__PURE__*/React.createElement(Icon, {
     name: "award",
     size: 16,
     color: "#C2325A"
@@ -1509,63 +1480,7 @@ function Rewards({
     style: {
       fontSize: 12
     }
-  }, b.desc))))), extraForm && /*#__PURE__*/React.createElement("div", {
-    className: "rc-modal-bg",
-    onClick: () => setExtraForm(false)
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rc-modal",
-    onClick: e => e.stopPropagation()
-  }, /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      marginBottom: 16
-    }
-  }, /*#__PURE__*/React.createElement("div", {
-    className: "rc-display",
-    style: {
-      fontWeight: 700,
-      fontSize: 18
-    }
-  }, "Доп. активность"), /*#__PURE__*/React.createElement(Icon, {
-    name: "x",
-    size: 22,
-    color: "#8E5C69",
-    onClick: () => setExtraForm(false)
-  })), /*#__PURE__*/React.createElement("div", {
-    style: {
-      display: "flex",
-      gap: 8,
-      flexWrap: "wrap"
-    }
-  }, EXTRA_TYPES.map(t => /*#__PURE__*/React.createElement("button", {
-    key: t,
-    className: "rc-typebtn " + (extraType === t ? "on" : ""),
-    onClick: () => setExtraType(t)
-  }, t))), /*#__PURE__*/React.createElement("div", {
-    className: "rc-eyebrow",
-    style: { margin: "16px 0 6px" }
-  }, "Название (необязательно)"), /*#__PURE__*/React.createElement("input", {
-    className: "rc-input",
-    placeholder: "напр. Карусель про кофе",
-    value: extraName,
-    onChange: ev => setExtraName(ev.target.value)
-  }), /*#__PURE__*/React.createElement("div", {
-    className: "rc-eyebrow",
-    style: { margin: "14px 0 6px" }
-  }, "Ссылка на пост (необязательно)"), /*#__PURE__*/React.createElement("input", {
-    className: "rc-input",
-    placeholder: "https://...",
-    value: extraLink,
-    onChange: ev => setExtraLink(ev.target.value)
-  }), /*#__PURE__*/React.createElement("button", {
-    className: "rc-btn",
-    style: {
-      marginTop: 18
-    },
-    onClick: addExtra
-  }, "Засчитать +", EXTRA_POINTS))));
+  }, b.desc))))));
 }
 
 /* ====== МОДАЛКИ РЕЙТИНГА И АДМИНКИ ====== */
